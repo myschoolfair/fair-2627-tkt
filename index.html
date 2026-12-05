@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090b2b">
+  <meta name="description" content="Explore student projects at the Science, STEAM, Computing and Math Fair 2026–27.">
+  <meta name="color-scheme" content="dark">
+  <title>Science, STEAM, Computing and Math Fair 2026-27</title>
+  
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preload" as="image" href="./assets/school_logo.webp">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="starfield" aria-hidden="true"><i style="--x:8%;--y:6%;--s:3px;--d:5s;--delay:-2s;--c:#7fddff"></i><i style="--x:23%;--y:10%;--s:2px;--d:7s;--delay:-4s;--c:#ab87ff"></i><i style="--x:68%;--y:4%;--s:2px;--d:5s;--delay:-3s;--c:#74faff"></i><i style="--x:90%;--y:14%;--s:3px;--d:6s;--delay:-4s;--c:#be87ff"></i><i style="--x:97%;--y:42%;--s:2px;--d:7s;--delay:-1s;--c:#70d0ff"></i><i style="--x:6%;--y:36%;--s:2px;--d:9s;--delay:-5s;--c:#ac97ff"></i><i style="--x:15%;--y:56%;--s:1px;--d:6s;--delay:-2s;--c:#8cdfff"></i><i style="--x:86%;--y:64%;--s:3px;--d:8s;--delay:-3s;--c:#70cfff"></i><i style="--x:95%;--y:88%;--s:2px;--d:8s;--delay:-7s;--c:#dbadff"></i><i style="--x:43%;--y:89%;--s:2px;--d:10s;--delay:-4s;--c:#7ee9ff"></i><i style="--x:7%;--y:94%;--s:2px;--d:6s;--delay:-5s;--c:#c8a8ff"></i><i style="--x:71%;--y:79%;--s:1px;--d:7s;--delay:-2s;--c:#65fff2"></i><i style="--x:81%;--y:27%;--s:2px;--d:7s;--delay:-5s;--c:#b195ff"></i><i style="--x:36%;--y:15%;--s:2px;--d:8s;--delay:-1s;--c:#7fcaff"></i><i style="--x:53%;--y:29%;--s:2px;--d:6s;--delay:-4s;--c:#f4b4ff"></i><i style="--x:25%;--y:71%;--s:2px;--d:5s;--delay:-3s;--c:#66d1ff"></i><i style="--x:60%;--y:53%;--s:2px;--d:7s;--delay:-5s;--c:#a68aff"></i><i style="--x:90%;--y:97%;--s:2px;--d:7s;--delay:-2s;--c:#78dbff"></i></div>
+  <div class="ambient ambient-a" aria-hidden="true"></div>
+  <div class="ambient ambient-b" aria-hidden="true"></div>
+  <div class="app-shell" id="app">
+    <main id="view" class="view" aria-live="polite">
+      <div class="startup-fallback" style="padding:14vh 0 0;max-width:540px;margin:auto">
+        <div style="font-size:12px;letter-spacing:.18em;color:#6aefda;font-weight:800">FAIR PREVIEW</div>
+        <h1 style="font-size:32px;line-height:1.15;margin:16px 0">Opening your fair adventure…</h1>
+        <p style="color:#adbad0;line-height:1.6">If this message remains, please open the downloaded <strong>.html</strong> file with Chrome. Avoid viewing the HTML inside a ZIP preview.</p>
+      </div>
+    </main>
+  </div>
+  <div id="modal-root"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <noscript>Please enable JavaScript to use the fair app.</noscript>
+
+<script src="./config.js"></script>
+<script src="./demo-data.js"></script>
+<script src="./demo-backend.js"></script>
+<script src="./app.js"></script>
+<script>
+window.loadFairAdmin=function(){
+  if(window.startFairAdmin)return window.startFairAdmin();
+  if(window.__adminScriptLoading)return;
+  window.__adminScriptLoading=true;
+  const script=document.createElement('script');script.src='./admin.js';
+  script.onload=()=>window.startFairAdmin();
+  script.onerror=()=>{document.getElementById('view').textContent='Could not load administrator interface. Please check your connection.'};
+  document.body.appendChild(script);
+};
+if(new URLSearchParams(location.search).get('admin')==='1'||location.hash==='#admin')window.loadFairAdmin();
+</script>
+</body></html>
