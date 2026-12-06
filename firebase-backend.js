@@ -5,7 +5,7 @@
  */
 import {initializeApp,getApps,getApp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {getAuth,signInAnonymously,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,deleteDoc,onSnapshot,serverTimestamp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,updateDoc,deleteDoc,onSnapshot,serverTimestamp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 function context(config){
  const f=config.firebase?.config;
@@ -109,6 +109,8 @@ export function createFirebaseAdmin(config){
   async logout(){adminUser=null;await signOut(auth)},
   async getProjects(){await verify();return mapDocs(await getDocs(coll('projects'))).sort((a,b)=>a.number-b.number)},
   async saveProject(p){await verify();await setDoc(ref('projects',p.id),{...p,updatedAt:serverTimestamp()});return p},
+  async setProjectPublished(id,published){await verify();await updateDoc(ref('projects',id),{published:!!published,updatedAt:serverTimestamp()});return true},
+  async updateProjectThumbnail(id,thumbnail){await verify();if(typeof thumbnail!=='string'||thumbnail.length>20000)throw new Error('Thumbnail too large.');await updateDoc(ref('projects',id),{thumbnail,updatedAt:serverTimestamp()});return true},
   async deleteProject(id){await verify();await deleteDoc(ref('projects',id));await deleteDoc(ref('media',id))},
   async getSurveyQuestions(){await verify();const snap=await getDoc(ref('settings','survey'));return snap.exists()?snap.data().questions||[]:window.FAIR_DEFAULT_SURVEY},
   async saveSurveyQuestions(questions){await verify();await setDoc(ref('settings','survey'),{questions,updatedAt:serverTimestamp()})},

@@ -20,6 +20,8 @@
  const api={
   getProjects, getSurveyQuestions:getSurvey,
   saveProject(project){const list=getProjects();const ix=list.findIndex(p=>p.id===project.id);if(ix>=0)list[ix]=project;else list.push(project);list.sort((a,b)=>a.number-b.number);write(k.projects,list);return project},
+  setProjectPublished(id,published){const list=getProjects();const p=list.find(x=>x.id===id);if(!p)throw new Error('Project not found');p.published=!!published;write(k.projects,list);return true},
+  updateProjectThumbnail(id,thumbnail){const list=getProjects();const p=list.find(x=>x.id===id);if(!p)throw new Error('Project not found');p.thumbnail=thumbnail;write(k.projects,list);return true},
   async deleteProject(id){const list=getProjects().filter(p=>p.id!==id);write(k.projects,list);await mediaDelete(id)},
   saveSurveyQuestions(q){write(k.survey,q);return q},
   saveImage:mediaPut,getImage:mediaGet,

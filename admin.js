@@ -8,6 +8,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const tabs=['overview','projects','survey','supervisor','data'];
 const questionTypes={rating:'5-star rating',select:'Single choice',multi:'Multiple choice',short:'Short answer',paragraph:'Paragraph'};
 let db=null,projects=[],survey=[],ratings=[],feedback=[],supervisorRatings=[],supervisorCriteria=[],supervisorAccessSet=false,tab='overview',editing=null,upload=null,unwatch=null,authenticated=false;
+let selectedProjectIds=new Set(), bulkBusy=false, bulkImagePreview=[], bulkImageIssues=[];
 function message(s,isError=false){const t=document.getElementById('admin-toast');if(t){t.textContent=s;t.className='admin-toast '+(isError?'error':'success');setTimeout(()=>{t.className='admin-toast'},4500)}}
 function safeDate(x){if(!x)return '';if(typeof x.toDate==='function')return x.toDate().toISOString();if(x.seconds)return new Date(x.seconds*1000).toISOString();return String(x)}
 function fmt(n){return new Intl.NumberFormat('en').format(n)}
@@ -33,6 +34,25 @@ body.admin-active .app-shell{max-width:1120px}body.admin-active .view{padding:22
 .admin-table-wrap{overflow:auto}.admin-table{border-collapse:collapse;width:100%;font-size:12px;min-width:550px}.admin-table th{text-align:left;color:#bdbaf5;background:#171d47;position:sticky;top:0}.admin-table td,.admin-table th{padding:10px;border-bottom:1px solid #3b447c}.admin-table td{color:#e8eefe}
 .admin-login{max-width:430px;margin:8vh auto}.admin-login h1{font-size:24px}.admin-live{color:#8af0ca}.admin-preview{color:#ffc98b}.admin-toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%) translateY(120px);z-index:80;background:#264063;color:#fff;padding:13px 16px;border-radius:12px;box-shadow:0 8px 25px #0008;font-size:13px;max-width:90vw;transition:transform .2s}.admin-toast.success,.admin-toast.error{transform:translateX(-50%) translateY(0)}.admin-toast.error{background:#692946}
 .admin-hint{color:#a8c2e6;font-size:11px;margin-top:5px}.admin-photo{width:min(100%,380px);height:160px;object-fit:cover;border:1px solid #595ab7;border-radius:12px}.admin-empty{color:#d9caff;padding:18px;border:1px dashed #6556b3;border-radius:12px;text-align:center}
+
+.admin-item {align-items:center}
+.admin-select-cell {display:flex;align-items:center;justify-content:center;flex:0 0 23px;min-height:32px;cursor:pointer}
+.admin-select-cell input{width:17px;height:17px;accent-color:#a36bff;cursor:pointer}
+.admin-project-open{flex:1 1 auto;min-width:0;display:flex;gap:10px;align-items:center;text-align:left;background:transparent;color:inherit;border:0;cursor:pointer;padding:0;font:inherit}
+.admin-project-open:focus-visible{outline:2px solid #9cf4ff;border-radius:8px}
+.admin-item:has(.admin-project-check:checked){border-color:#b7a2ff;background:#242052}
+.admin-bulk-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 0 8px}
+.admin-bulk-toolbar .admin-btn{font-size:11px;padding:9px 10px}
+.admin-bulk-toolbar .admin-btn.subtle{background:#171d43;border-color:#505b96}
+.admin-bulk-toolbar .admin-btn.publish{background:#1b4c56;border-color:#48b9b0}
+.admin-bulk-toolbar .admin-btn.unpublish{background:#483047;border-color:#a66784}
+.admin-bulk-status{font-size:12px;color:#bfcced;line-height:1.6;min-height:20px;margin:7px 0}
+.admin-bulk-image-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:12px}
+.admin-bulk-image-table th,.admin-bulk-image-table td{padding:10px 6px;border-bottom:1px solid #435181;text-align:left}
+.admin-bulk-image-table input{accent-color:#a977ff;width:16px;height:16px}
+.admin-bulk-image-table td:nth-child(2){word-break:break-word}
+.admin-bulk-image-table .ready{color:#a2ffe4}.admin-bulk-image-table .warn{color:#ffc39e}
+
 @media(max-width:720px){.admin-split{grid-template-columns:1fr}.admin-list{max-height:240px}.admin-tabs{margin:0 -2px}}
 @media(prefers-reduced-motion:reduce){.admin-toast{transition:none}}
 `;document.head.appendChild(style)}
@@ -69,17 +89,128 @@ ${p.sourceStudentsRaw?`<details class="admin-note" style="margin-top:12px"><summ
 <label class="admin-label"><input type="checkbox" id="proj-published" ${p.published?'checked':''} style="accent-color:#a476ff"> Published · Visible in visitor app</label>
 <p class="admin-note">Only publish projects after the details and student photo permissions have been checked. This panel will preserve your current theme and layout automatically.</p>
 <div class="admin-row"><button class="admin-btn main" type="submit" id="save-project">${isExisting?'Save project changes':'Create project'}</button><button class="admin-btn" type="button" id="cancel-project">Cancel</button></div><p class="admin-hint" id="project-error" role="status"></p></form>`}
-function renderProjects(){const ordered=[...projects].sort((a,b)=>a.number-b.number);const p=editing==='NEW'?null:ordered.find(p=>p.id===editing);layout(`<section class="admin-panel"><div class="admin-row" style="justify-content:space-between"><h2>Project register (${ordered.length})</h2><div class="admin-row"><button id="import-excel" class="admin-btn">↑ Import Excel</button><button id="add-project" class="admin-btn main">+ Add project</button></div></div><div class="admin-split"><div><input class="admin-input" id="project-filter" placeholder="Find a project by number or title" aria-label="Find projects"><div class="admin-list" id="admin-projects" style="margin-top:10px">${ordered.map(p=>`<button class="admin-item ${editing===p.id?'active':''}" data-id="${esc(p.id)}"><span class="admin-idx">#${String(p.number).padStart(2,'0')}</span><span class="admin-item-main"><b>${esc(p.title)}</b><small>${p.published?'● Published':'○ Draft'} · ${esc((p.categories||[]).join(', ')||'Categories pending')}</small></span>${p.thumbnail?`<img class="admin-thumb" alt="" src="${esc(p.thumbnail)}">`:''}</button>`).join('')}</div></div><div class="admin-panel" style="margin:0">${editing?formProject(p):'<div class="admin-empty">Select a project on the left, or choose Add project.</div>'}</div></div></section>`);
+function renderProjects(){const ordered=[...projects].sort((a,b)=>a.number-b.number);const p=editing==='NEW'?null:ordered.find(p=>p.id===editing);layout(`<section class="admin-panel"><div class="admin-row" style="justify-content:space-between"><h2>Project register (${ordered.length})</h2><div class="admin-row"><button id="import-excel" class="admin-btn">↑ Import Excel</button><button id="bulk-image-import" class="admin-btn">↑ Bulk images</button><button id="add-project" class="admin-btn main">+ Add project</button></div></div><div class="admin-bulk-toolbar" role="group" aria-label="Bulk project actions"><button id="bulk-select-visible" class="admin-btn subtle">☑ Select visible</button><button id="bulk-clear-selection" class="admin-btn subtle">Clear selection</button><button id="bulk-publish-selected" class="admin-btn publish">Publish selected</button><button id="bulk-unpublish-selected" class="admin-btn unpublish">Unpublish selected</button><button id="bulk-publish-all" class="admin-btn main">Publish all</button><button id="bulk-unpublish-all" class="admin-btn danger">Unpublish all</button></div><p class="admin-bulk-status" id="bulk-status" role="status">${selectedProjectIds.size} project(s) selected. Publishing affects the live visitor and supervisor menus.</p><div class="admin-split"><div><input class="admin-input" id="project-filter" placeholder="Find a project by number or title" aria-label="Find projects"><div class="admin-list" id="admin-projects" style="margin-top:10px">${ordered.map(p=>`<div class="admin-item ${editing===p.id?'active':''}" data-project-row="${esc(p.id)}"><label class="admin-select-cell" title="Select Project #${p.number}"><input class="admin-project-check" type="checkbox" data-select-id="${esc(p.id)}" aria-label="Select Project #${p.number}" ${selectedProjectIds.has(p.id)?'checked':''}></label><button type="button" class="admin-project-open" data-id="${esc(p.id)}"><span class="admin-idx">#${String(p.number).padStart(2,'0')}</span><span class="admin-item-main"><b>${esc(p.title)}</b><small>${p.published?'● Published':'○ Draft'} · ${esc((p.categories||[]).join(', ')||'Categories pending')}</small></span>${p.thumbnail?`<img class="admin-thumb" alt="" src="${esc(p.thumbnail)}">`:''}</button></div>`).join('')}</div></div><div class="admin-panel" style="margin:0">${editing?formProject(p):'<div class="admin-empty">Select a project on the left, or choose Add project.</div>'}</div></div></section>`);
  document.getElementById('import-excel').onclick=()=>{editing=null;upload=null;importPreview=null;renderExcelImport()};
+ document.getElementById('bulk-image-import').onclick=()=>{editing=null;upload=null;bulkImagePreview=[];bulkImageIssues=[];renderBulkImageImport()};
  document.getElementById('add-project').onclick=()=>{editing='NEW';upload=null;renderProjects()};
  document.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{editing=b.dataset.id;upload=null;renderProjects()});
- const search=document.getElementById('project-filter');search.oninput=()=>{const q=search.value.toLowerCase().trim();document.querySelectorAll('#admin-projects [data-id]').forEach(el=>{el.style.display=el.textContent.toLowerCase().includes(q)?'flex':'none'})};
+ const search=document.getElementById('project-filter');search.oninput=()=>{const q=search.value.toLowerCase().trim();document.querySelectorAll('#admin-projects .admin-item').forEach(el=>{el.style.display=el.textContent.toLowerCase().includes(q)?'flex':'none'})};
+ attachBulkProjectActions();
  if(!editing)return;
  document.getElementById('cancel-project').onclick=()=>{editing=null;upload=null;renderProjects()};
  document.getElementById('proj-photo').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;const status=document.getElementById('photo-status');status.textContent='Compressing image…';try{upload=await optimizeImage(file);status.textContent=`Ready: ${Math.round(upload.full.length*.75/1024)} KB full image + ${Math.round(upload.thumb.length*.75/1024)} KB thumbnail (WebP).`;const prev=document.getElementById('photo-preview');const img=document.createElement('img');img.className='admin-photo';img.id='photo-preview';img.alt='New project photograph';img.src=upload.full;prev.replaceWith(img)}catch(err){status.textContent='Could not process image: '+err.message;upload=null}};
  document.getElementById('project-editor').onsubmit=saveProject;
  if(p)document.getElementById('delete-project').onclick=()=>removeProject(p);
 }
+// BULK PROJECT PUBLISHING: explicit confirmation, no accidental mutation.
+function selectedInRegister(){const valid=new Set(projects.map(p=>p.id));return [...selectedProjectIds].filter(id=>valid.has(id));}
+function attachBulkProjectActions(){
+ const status=document.getElementById('bulk-status');
+ const show=()=>{status.textContent=`${selectedInRegister().length} project(s) selected. Publishing affects the live visitor and supervisor menus.`};
+ document.querySelectorAll('.admin-project-check').forEach(c=>c.onchange=()=>{c.checked?selectedProjectIds.add(c.dataset.selectId):selectedProjectIds.delete(c.dataset.selectId);show()});
+ document.getElementById('bulk-select-visible').onclick=()=>{document.querySelectorAll('#admin-projects .admin-item').forEach(row=>{if(row.style.display==='none')return;const box=row.querySelector('.admin-project-check');selectedProjectIds.add(box.dataset.selectId);box.checked=true});show()};
+ document.getElementById('bulk-clear-selection').onclick=()=>{selectedProjectIds.clear();document.querySelectorAll('.admin-project-check').forEach(x=>x.checked=false);show()};
+ document.getElementById('bulk-publish-selected').onclick=()=>saveBulkPublish(true,false);
+ document.getElementById('bulk-unpublish-selected').onclick=()=>saveBulkPublish(false,false);
+ document.getElementById('bulk-publish-all').onclick=()=>saveBulkPublish(true,true);
+ document.getElementById('bulk-unpublish-all').onclick=()=>saveBulkPublish(false,true);
+}
+async function saveBulkPublish(published,all){
+ if(bulkBusy)return;
+ const ids=all?projects.map(p=>p.id):selectedInRegister();
+ const chosen=projects.filter(p=>ids.includes(p.id)&&!!p.published!==published).sort((a,b)=>a.number-b.number);
+ if(!ids.length){message('Please select at least one project.',true);return}
+ if(!chosen.length){message(`All ${ids.length} requested projects already have this publishing status.`);return}
+ const missing=chosen.filter(p=>!p.thumbnail).length;
+ const warnings=published&&missing?`\nWARNING: ${missing} project(s) have no uploaded picture.`:'';
+ const sample=chosen.slice(0,15).map(p=>'#'+String(p.number).padStart(2,'0')).join(', ');
+ const summary=all?'ALL projects':'selected projects';
+ if(!confirm(`${published?'Publish':'Unpublish'} ${chosen.length} ${summary} for the ${C.branchId.toUpperCase()} branch?\n\n${sample}${chosen.length>15?', …':''}\n\nChanges will be visible to visitors and supervisors immediately.${warnings}\n\nContinue?`))return;
+ bulkBusy=true;const controls=document.querySelectorAll('.admin-bulk-toolbar button');controls.forEach(b=>b.disabled=true);
+ let completed=0;const errors=[];const status=document.getElementById('bulk-status');
+ for(const project of chosen){
+  status.textContent=`${published?'Publishing':'Unpublishing'} ${completed+errors.length+1}/${chosen.length}: Project #${project.number}…`;
+  try{await db.setProjectPublished(project.id,published);project.published=published;completed++}
+  catch(ex){console.error('Project status update failed',project.id,ex);errors.push(`#${project.number}: ${ex.message||ex}`)}
+ }
+ try{projects=await db.getProjects()}catch(ex){errors.push('Refresh: '+(ex.message||ex))}
+ selectedProjectIds.clear();bulkBusy=false;
+ message(`${completed} projects ${published?'published':'unpublished'}.${errors.length?' Please review errors.':''}`,!!errors.length);
+ renderProjects();
+ if(errors.length)alert(`Updated ${completed} project(s). Issues:\n${errors.slice(0,12).join('\n')}`);
+}
+// BULK IMAGES: ZIP or multiple files, preview matched numbers, then save only
+// the project thumbnail and main media image. Other project data is untouched.
+const IMAGE_EXT=/\.(webp|png|jpe?g|avif)$/i;
+function imageProjectNumber(name){const base=name.split('/').pop();const m=base.match(/^(?:P)?0*(\d{1,3})(?=[_\-\s.])/i);return m?Number(m[1]):null}
+function imageMime(name){return /\.png$/i.test(name)?'image/png':/\.(jpe?g)$/i.test(name)?'image/jpeg':/\.avif$/i.test(name)?'image/avif':'image/webp'}
+async function gatherBulkImageFiles(files){
+ const found=[];const issues=[];let count=0;
+ for(const file of files){
+  if(/\.zip$/i.test(file.name)){
+   if(file.size>25*1024*1024){issues.push(`${file.name}: ZIP exceeds 25 MB.`);continue}
+   await loadXlsxLibrary();const zip=await window.JSZip.loadAsync(await file.arrayBuffer());
+   const entries=Object.values(zip.files).filter(x=>!x.dir&&IMAGE_EXT.test(x.name));
+   const safe=entries.filter(x=>!/(thumbnail|thumbs|preview|original|backup|contact)/i.test(x.name));
+   if(safe.length>150)throw new Error('Too many images in ZIP; choose an app-ready image ZIP.');
+   for(const item of safe){const blob=await item.async('blob');if(blob.size>20*1024*1024){issues.push(`${item.name}: exceeds 20 MB.`);continue}found.push(new File([blob],item.name.split('/').pop(),{type:imageMime(item.name)}));count++}
+  }else if(IMAGE_EXT.test(file.name)){found.push(file);count++}
+  else issues.push(`${file.name}: unsupported format; use WebP/JPG/PNG or a ZIP.`);
+ }
+ if(count>150)throw new Error('Please import no more than 150 images at a time.');
+ const byNumber=new Map();for(const file of found){const n=imageProjectNumber(file.name);if(n!==null)byNumber.set(n,(byNumber.get(n)||0)+1)}
+ const rows=found.map((file,i)=>{const number=imageProjectNumber(file.name);const p=projects.find(p=>p.number===number);
+  const duplicate=number!==null&&byNumber.get(number)>1;const valid=!!p&&!duplicate;
+  if(!p)issues.push(`${file.name}: no matching project number.`);
+  if(duplicate)issues.push(`${file.name}: duplicate image for project #${number}; please choose one image per project.`);
+  return {key:i,file,number,projectId:p?.id||null,title:p?.title||'',valid,selected:valid,uploaded:false,existing:!!p?.thumbnail};
+ });
+ return {rows,issues};
+}
+function renderBulkImageImport(){
+ const valid=bulkImagePreview.filter(x=>x.valid&&!x.uploaded),selected=valid.filter(x=>x.selected);
+ layout(`<section class="admin-panel"><div class="admin-row" style="justify-content:space-between"><h2>Bulk project image upload</h2><button id="bulk-images-back" class="admin-btn" ${bulkBusy?'disabled':''}>← Projects</button></div>
+ <p class="admin-muted">Upload the numbered WebP images (for example, <strong>01_the_power_of_simple_machines.webp</strong>) or select a ZIP containing those images. Files are matched to Project #01, #02 and so on. This updates only the photographs, never project descriptions, visitor ratings or publishing status.</p>
+ <label class="admin-label" for="bulk-images-picker">Choose multiple images or one ZIP</label><input class="admin-input" type="file" id="bulk-images-picker" multiple accept=".zip,.webp,.png,.jpeg,.jpg,.avif,image/webp,image/png,image/jpeg,application/zip" ${bulkBusy?'disabled':''}>
+ <p class="admin-hint">The original images remain on your computer. Your browser resizes, compresses and uploads one photo per project.</p>
+ ${bulkImagePreview.length?`<div class="admin-row" style="justify-content:space-between;margin-top:15px"><strong>${bulkImagePreview.length} images found · ${selected.length} ready</strong><div class="admin-row"><button class="admin-btn" id="bulk-images-select" ${bulkBusy?'disabled':''}>Select valid</button><button class="admin-btn" id="bulk-images-clear" ${bulkBusy?'disabled':''}>Clear</button></div></div>
+ <div class="admin-table-wrap"><table class="admin-bulk-image-table"><thead><tr><th>Use</th><th>Image filename</th><th>Matched project</th><th>Status</th></tr></thead><tbody>${bulkImagePreview.map(x=>`<tr><td><input type="checkbox" class="bulk-image-check" data-key="${x.key}" aria-label="Select ${esc(x.file.name)}" ${x.selected?'checked':''} ${(!x.valid||x.uploaded||bulkBusy)?'disabled':''}></td><td>${esc(x.file.name)}</td><td>${x.projectId?'#'+String(x.number).padStart(2,'0')+' · '+esc(x.title):'—'}</td><td class="${x.valid?'ready':'warn'}">${x.uploaded?'Uploaded':x.valid?(x.existing?'Replace existing photo':'Add photo'):'Needs attention'}</td></tr>`).join('')}</tbody></table></div>`:''}
+ ${bulkImageIssues.length?`<details class="admin-note" style="margin-top:12px" open><summary>${bulkImageIssues.length} file issue(s) to review</summary><p>${bulkImageIssues.slice(0,30).map(esc).join('<br>')}</p></details>`:''}
+ <p class="admin-bulk-status" id="bulk-images-status" role="status">${bulkImagePreview.length?`${selected.length} photo(s) selected. No Firebase changes made yet.`:'Choose image files to preview their project matches.'}</p>
+ <div class="admin-row" style="margin-top:10px"><button id="bulk-images-save" class="admin-btn main" ${bulkBusy||!selected.length?'disabled':''}>Upload ${selected.length} photo(s) to Firebase</button></div>
+ </section>`);
+ document.getElementById('bulk-images-back').onclick=()=>{if(!bulkBusy)renderProjects()};
+ document.getElementById('bulk-images-picker').onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;const status=document.getElementById('bulk-images-status');status.textContent='Checking image filenames…';
+  try{const result=await gatherBulkImageFiles(files);bulkImagePreview=result.rows;bulkImageIssues=result.issues;renderBulkImageImport()}
+  catch(ex){status.textContent='Could not read images: '+(ex.message||ex);message('Could not open selected image files.',true)}
+ };
+ document.querySelectorAll('.bulk-image-check').forEach(box=>box.onchange=()=>{const row=bulkImagePreview.find(x=>x.key===Number(box.dataset.key));if(row)row.selected=box.checked;const n=bulkImagePreview.filter(x=>x.valid&&x.selected&&!x.uploaded).length;document.getElementById('bulk-images-status').textContent=`${n} image(s) selected. No Firebase changes made yet.`;const b=document.getElementById('bulk-images-save');b.disabled=!n;b.textContent=`Upload ${n} photo(s) to Firebase`});
+ if(document.getElementById('bulk-images-select')){
+  document.getElementById('bulk-images-select').onclick=()=>{bulkImagePreview.forEach(x=>{if(x.valid&&!x.uploaded)x.selected=true});renderBulkImageImport()};
+  document.getElementById('bulk-images-clear').onclick=()=>{bulkImagePreview.forEach(x=>x.selected=false);renderBulkImageImport()};
+ }
+ document.getElementById('bulk-images-save').onclick=uploadBulkImages;
+}
+async function uploadBulkImages(){
+ if(bulkBusy)return;
+ const chosen=bulkImagePreview.filter(x=>x.valid&&x.selected&&!x.uploaded);
+ if(!chosen.length)return;
+ if(!confirm(`Update photos for ${chosen.length} ${C.branchId.toUpperCase()} project(s)? Existing photos for these projects will be replaced. Project descriptions and publication settings will remain unchanged.`))return;
+ bulkBusy=true;renderBulkImageImport();let done=0;const errors=[];const status=document.getElementById('bulk-images-status');
+ for(const row of chosen){status.textContent=`Uploading ${done+errors.length+1}/${chosen.length}: Project #${String(row.number).padStart(2,'0')}…`;
+  try{const picture=await optimizeImage(row.file);
+   await db.saveImage(row.projectId,picture.full);
+   await db.updateProjectThumbnail(row.projectId,picture.thumb);
+   row.uploaded=true;row.selected=false;done++;
+  }catch(ex){console.error('Bulk image error',row.file.name,ex);errors.push(`${row.file.name}: ${ex.message||ex}`)}
+ }
+ try{projects=await db.getProjects()}catch(ex){errors.push('Refresh: '+(ex.message||ex))}
+ bulkBusy=false;bulkImageIssues=errors;renderBulkImageImport();
+ message(`${done} project images saved.${errors.length?' Some files need attention.':''}`,!!errors.length);
+ if(errors.length)alert(`Saved ${done} photo(s). Problems:\n${errors.slice(0,10).join('\n')}`);
+}
+
 // Workbook ingestion is local to the administrator's browser. Nothing is sent
 // until the administrator clicks Import drafts. Never reads project photo links.
 let importPreview=null,importBusy=false;
