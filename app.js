@@ -13,6 +13,8 @@
   let remoteImageCache=new Map();
   let toastTimer=null;
   let transientSave={};
+  let visitBeforeSupervisor = null;
+  let supervisorSignIn = Promise.resolve();
   const view=document.getElementById('view');
   const modalRoot=document.getElementById('modal-root');
   const schoolLogoSrc = './assets/school_logo.webp';
@@ -50,26 +52,79 @@
     if(!firebaseMode){const b=document.createElement('button');b.type='button';b.className='admin-demo-entry';b.textContent='⚙ Open admin demo';b.onclick=()=>{location.hash='admin';window.loadFairAdmin()};view.appendChild(b)}
   }
   function renderSupervisorLogin(){
+    if (state.busy) return;
+    const returnScreen = state.screen;
     state.screen='supervisor-login';setView(`${header(false)}<section class="inner-head"><button id="staff-back" class="back-link" type="button">← Back to the fair</button><div class="eyebrow" style="margin-top:26px">STAFF ASSESSMENT ACCESS</div><h1>Supervisor <span class="gradient-text">Login</span></h1><p>Use your staff name and the shared passcode from your branch administrator. Every supervisor gets a separate rating record on their own device.</p></section><form class="entry-card staff-login" id="staff-login-form"><label class="field-label" for="staff-name">YOUR NAME</label><input id="staff-name" class="text-input" type="text" maxlength="70" minlength="2" autocomplete="name" placeholder="Enter staff name" required><label class="field-label" for="staff-password" style="margin-top:16px">SUPERVISOR PASSCODE</label><input id="staff-password" class="text-input" type="password" autocomplete="off" minlength="4" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" placeholder="Enter 4-digit PIN" required><button id="staff-start" class="primary-btn full" type="submit">Enter Supervisor Mode ${icon.arrow}</button><p class="microcopy">A separate 1–5 star score is saved for each assessment category. Each staff browser can assess each project once.</p><p class="error-text" id="staff-login-error" role="alert" hidden></p></form>`, 'menu-view');
-    document.getElementById('staff-back').onclick=()=>{state.supervisor=null;state.mode='visitor';state.visitor=localRead().visitor||null;renderWelcome()};
-    document.getElementById('staff-login-form').onsubmit=async e=>{
-      e.preventDefault();if(state.busy)return;
-      const name=document.getElementById('staff-name').value.trim();const pass=document.getElementById('staff-password').value;
-      const btn=document.getElementById('staff-start'),err=document.getElementById('staff-login-error');state.busy=true;btn.disabled=true;btn.textContent='Verifying staff access…';err.hidden=true;
-      try{
-        const record=firebaseMode?await adapter.loginSupervisor(name,pass):await window.FAIR_DEMO.loginSupervisor(name,pass);
-        state.supervisor=record;state.mode='supervisor';state.visitor={name:record.name,code:record.code};
-        state.supervisorCriteria=firebaseMode?await adapter.getSupervisorCriteria():await window.FAIR_DEMO.getSupervisorCriteria();
-        state.ratings=firebaseMode?await adapter.getSupervisorRatings():await window.FAIR_DEMO.getSupervisorRatings();
-        state.survey=null;state.filter='All';state.query='';renderMenu();window.scrollTo(0,0);
-      }catch(ex){console.error(ex);err.hidden=false;err.textContent='Supervisor sign-in failed. Check your passcode, connection, and whether the administrator has enabled supervisor access.';btn.disabled=false;btn.textContent='Enter Supervisor Mode';}
-      finally{state.busy=false;}
+    const form = document.getElementById('staff-login-form');
+    const submit = document.getElementById('staff-start');
+    const error = document.getElementById('staff-login-error');
+    document.getElementById('staff-back').onclick = () => renderScreen(returnScreen);
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const name = form.querySelector('#staff-name').value.trim();
+      const passcode = form.querySelector('#staff-password').value;
+      submit.disabled = true;
+      submit.textContent = 'Verifying staff access…';
+      error.hidden = true;
+
+      // Finish closing an abandoned staff session before starting another on the same device.
+      supervisorSignIn = supervisorSignIn.then(async () => {
+        if (!form.isConnected) return;
+        const backend = firebaseMode ? adapter : window.FAIR_DEMO;
+        let record;
+        try {
+          record = await backend.loginSupervisor(name, passcode);
+          if (!form.isConnected) return;
+          const [criteria, ratings] = await Promise.all([
+            backend.getSupervisorCriteria(), backend.getSupervisorRatings()
+          ]);
+          if (!form.isConnected) return;
+
+          visitBeforeSupervisor = {
+            screen: returnScreen, visitor: state.visitor, ratings: state.ratings,
+            survey: state.survey, filter: state.filter, query: state.query
+          };
+          Object.assign(state, {
+            mode: 'supervisor', supervisor: record, visitor: {name: record.name, code: record.code},
+            supervisorCriteria: criteria, ratings, survey: null, filter: 'All', query: ''
+          });
+          renderMenu();
+          window.scrollTo(0, 0);
+        } catch (ex) {
+          if (form.isConnected) {
+            console.error(ex);
+            error.hidden = false;
+            error.textContent = 'Supervisor sign-in failed. Check your passcode, connection, and whether the administrator has enabled supervisor access.';
+            submit.disabled = false;
+            submit.textContent = 'Enter Supervisor Mode';
+          }
+        } finally {
+          if (record && state.supervisor !== record) {
+            try { await backend.logoutSupervisor(); }
+            catch (ex) { console.error('Could not close the interrupted Supervisor sign-in.', ex); }
+          }
+        }
+      });
     };
   }
   async function exitSupervisor(){
-    if(firebaseMode&&state.supervisor){try{await adapter.logoutSupervisor()}catch(ex){toast('Could not fully sign out. Check your connection.');return}}
-    closeProject();state.supervisor=null;state.mode='visitor';state.ratings={};state.visitor=localRead().visitor||null;
-    renderWelcome();window.scrollTo(0,0);
+    if (!visitBeforeSupervisor || state.busy) return;
+    const resume = document.getElementById('staff-resume');
+    const exit = document.getElementById('staff-exit');
+    resume.disabled = exit.disabled = true;
+    try {
+      const backend = firebaseMode ? adapter : window.FAIR_DEMO;
+      await backend.logoutSupervisor();
+    } catch (ex) {
+      resume.disabled = exit.disabled = false;
+      toast('Could not fully sign out. Check your connection.');
+      return;
+    }
+    Object.assign(state, visitBeforeSupervisor, {mode: 'visitor', supervisor: null, supervisorCriteria: []});
+    visitBeforeSupervisor = null;
+    renderScreen(state.screen);
+    window.scrollTo(0, 0);
   }
   async function startJourney(event){event.preventDefault();if(state.busy)return;state.mode='visitor';state.supervisor=null;const input=document.getElementById('visitor-name');const name=input.value.trim();if(!name){input.focus();return}const btn=document.getElementById('start-btn');const error=document.getElementById('welcome-error');state.busy=true;btn.disabled=true;btn.textContent='Creating your journey…';error.hidden=true;try{if(firebaseMode){state.visitor=await adapter.ensureVisitor(name);state.ratings=await adapter.getRatings();state.survey=await adapter.getSurvey();}else{state.visitor={name:name.slice(0,70),code:createId()};state.ratings={};state.survey=null;}localWrite();renderScreen(state.survey?'thanks':'menu');window.scrollTo(0,0);}catch(e){error.hidden=false;error.textContent='Could not create visitor ID. Check your connection and try again.';console.error(e);btn.disabled=false;btn.textContent='Create my visitor ID →';}finally{state.busy=false;}}
   function filtered(){const q=state.query.trim().toLowerCase();return projects.filter(p=>{
