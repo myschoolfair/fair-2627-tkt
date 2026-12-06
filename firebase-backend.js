@@ -76,7 +76,7 @@ export function createFirebaseAdapter(config){
   async getSupervisorCriteria(){await visitorUser();const s=await getDoc(ref('settings','supervisorCriteria'));return normalizeCriteria(s.exists()?s.data().criteria:null)},
   async loginSupervisor(name,password){
    name=safeText(name,70);if(!name)throw new Error('Enter your staff name.');
-   if(!password)throw new Error('Enter the staff passcode.');
+   if(typeof password!=='string'||!/^[0-9]{4}$/.test(password))throw new Error('Enter exactly 4 digits.');
    const u=await visitorUser();const keyHash=await accessHash(config,password);
    // Firestore rules compare this proof against an unreadable admin-only setting.
    await setDoc(ref('supervisorSessions',u.uid),{uid:u.uid,name,keyHash,signedInAt:serverTimestamp()});
@@ -127,7 +127,7 @@ export function createFirebaseAdmin(config){
    return criteria;
   },
   async getSupervisorAccessStatus(){await verify();const s=await getDoc(ref('settings','supervisorAccess'));return Boolean(s.exists()&&s.data().keyHash)},
-  async saveSupervisorPassword(pass){await verify();if(typeof pass!=='string'||pass.length<10||pass.length>64)throw new Error('Passcode must contain 10 to 64 characters.');
+  async saveSupervisorPassword(pass){await verify();if(typeof pass!=='string'||!/^[0-9]{4}$/.test(pass))throw new Error('Passcode must contain exactly 4 digits.');
    const existing=await getDoc(ref('settings','supervisorCriteria'));
    if(!existing.exists())await this.saveSupervisorCriteria(DEFAULT_SUPERVISOR_CRITERIA);
    const keyHash=await accessHash(config,pass);

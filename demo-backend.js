@@ -35,8 +35,8 @@
   ],
   saveSupervisorCriteria(criteria){write(k.supervisorCriteria,criteria);return criteria},
   getSupervisorAccessStatus:()=>Boolean(read(k.supervisorPassword,'')),
-  saveSupervisorPassword(p){if(p.length<10)throw new Error('Use at least 10 characters.');write(k.supervisorPassword,p)},
-  loginSupervisor(name,pass){if(pass!==(read(k.supervisorPassword,'')||'DEMO-STAFF-ONLY'))throw new Error('Incorrect supervisor passcode.');
+  saveSupervisorPassword(p){if(typeof p!=='string'||!/^[0-9]{4}$/.test(p))throw new Error('Use exactly 4 digits.');write(k.supervisorPassword,p)},
+  loginSupervisor(name,pass){if(typeof pass!=='string'||!/^[0-9]{4}$/.test(pass))throw new Error('Enter exactly 4 digits.');if(pass!==(read(k.supervisorPassword,'')||'1234'))throw new Error('Incorrect supervisor passcode.');
    let uid=read(base+':supervisorUid','');if(!uid){uid='demo_'+Math.random().toString(36).slice(2);write(base+':supervisorUid',uid)}
    return {uid,name,code:'SUP-DEMO'};
   },
