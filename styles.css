@@ -196,3 +196,21 @@ body > nav.bottom-nav .bottom-action{min-height:52px;touch-action:manipulation}
   .brand-sub{font-size:9px;letter-spacing:.01em;line-height:1.45;}
 }
 @media(max-width:355px){.brand-mark.logo-mark{width:122px;}.brand-name{font-size:9px}.brand-sub{font-size:8px;}}
+
+/* Supervisor assessor extensions — keep the existing V6 theme */
+.staff-entry-panel{text-align:center;max-width:470px;margin:21px auto 7px;padding:15px 14px;background:rgba(27,31,85,.52);border:1px solid rgba(149,135,242,.45);border-radius:17px}
+.staff-divider{display:block;color:#a4c7ef;font-size:10px;font-weight:800;letter-spacing:.19em;margin-bottom:10px}
+.supervisor-entry{display:block;width:100%;border:1px solid #8b7bda;border-radius:12px;color:#f4efff;font-weight:800;font-size:14px;padding:13px 12px;background:linear-gradient(120deg,#241c61,#282655);cursor:pointer}
+.staff-entry-panel .microcopy{margin:10px 0 0;color:#a2b1d4}
+.staff-login{max-width:500px;margin:16px auto}
+.staff-login .primary-btn{margin-top:20px}
+.staff-mode-banner{display:inline-block;background:#1f3569;border:1px solid #73e7e8;color:#b3ffff;letter-spacing:.06em;font-weight:800;font-size:11px;padding:9px 12px;border-radius:999px;margin:10px 0}
+.staff-tag{color:#9ff1e7;border-color:#68d6d4}
+.supervisor-criteria-stack{display:grid;gap:12px;margin:16px 0}
+.supervisor-criterion{padding:12px;border:1px solid #625fa6;background:#151b48;border-radius:13px}
+.supervisor-criterion label{font-size:13px;color:#e8e6ff;font-weight:800;display:block;margin-bottom:7px}
+.supervisor-criterion .stars{display:flex;gap:3px}
+.staff-score-summary{display:grid;gap:7px;margin:13px 0;text-align:left}
+.staff-score-summary>div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #555e89;padding:8px 0;font-size:12px}
+.staff-score-summary strong{white-space:nowrap;color:#ffe7ac}
+@media (max-width:390px){.supervisor-criterion .star-btn{padding:3px;font-size:26px}}

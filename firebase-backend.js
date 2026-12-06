@@ -19,6 +19,24 @@ function context(config){
 }
 const mapDocs=snapshot=>snapshot.docs.map(d=>({...d.data(),id:d.id}));
 const safeText=(value,max=200)=>String(value||'').trim().slice(0,max);
+export const DEFAULT_SUPERVISOR_CRITERIA = [
+ {id:'overall',label:'Overall Rating'},
+ {id:'creativity',label:'Creativity & Innovation'},
+ {id:'teamwork',label:'Team Collaboration'},
+ {id:'presentation',label:'Presentation & Explanation'},
+ {id:'knowledge',label:'Project Knowledge'}
+];
+function normalizeCriteria(source){
+ const rows=Array.isArray(source)?source:DEFAULT_SUPERVISOR_CRITERIA;
+ return rows.slice(0,10).filter(x=>x&&typeof x.id==='string'&&typeof x.label==='string').map(x=>({id:x.id.slice(0,60),label:x.label.trim().slice(0,80)}));
+}
+async function accessHash(config,password){
+ if(!window.crypto?.subtle)throw new Error('Secure browser context required for supervisor sign-in.');
+ const text=`fair-supervisor:${config.eventId}:${config.branchId}:${password}`;
+ const bytes=new TextEncoder().encode(text);
+ const result=await crypto.subtle.digest('SHA-256',bytes);
+ return [...new Uint8Array(result)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
 async function ready(auth){await auth.authStateReady();}
 
 export function createFirebaseAdapter(config){
@@ -54,7 +72,28 @@ export function createFirebaseAdapter(config){
     visitorUid:u.uid,visitorCode:visitor.code,visitorName:safeText(visitor.name,70),answers:feedback.answers,
     submittedAt:serverTimestamp()
    });},
-  async getImage(projectId){await visitorUser();const s=await getDoc(ref('media',projectId));return s.exists()?s.data().dataURL||null:null}
+  async getImage(projectId){await visitorUser();const s=await getDoc(ref('media',projectId));return s.exists()?s.data().dataURL||null:null},
+  async getSupervisorCriteria(){await visitorUser();const s=await getDoc(ref('settings','supervisorCriteria'));return normalizeCriteria(s.exists()?s.data().criteria:null)},
+  async loginSupervisor(name,password){
+   name=safeText(name,70);if(!name)throw new Error('Enter your staff name.');
+   if(!password)throw new Error('Enter the staff passcode.');
+   const u=await visitorUser();const keyHash=await accessHash(config,password);
+   // Firestore rules compare this proof against an unreadable admin-only setting.
+   await setDoc(ref('supervisorSessions',u.uid),{uid:u.uid,name,keyHash,signedInAt:serverTimestamp()});
+   return {uid:u.uid,name,code:'SUP-'+u.uid.slice(0,8).toUpperCase()};
+  },
+  async logoutSupervisor(){const u=await visitorUser();await deleteDoc(ref('supervisorSessions',u.uid))},
+  async getSupervisorRatings(){const u=await visitorUser();const s=await getDocs(query(coll('supervisorRatings'),where('supervisorUid','==',u.uid)));return Object.fromEntries(s.docs.map(d=>[d.data().projectId,d.data()]))},
+  async submitSupervisorRating(project,criteria,stars,supervisor){
+   const u=await visitorUser();const id=`${u.uid}_${project.id}`;
+   if(criteria.length<1||criteria.length>10||stars.length!==criteria.length||stars.some(n=>!Number.isInteger(n)||n<1||n>5))throw new Error('Rate each supervisor category from 1 to 5.');
+   await setDoc(ref('supervisorRatings',id),{
+    supervisorUid:u.uid,supervisorName:safeText(supervisor.name,70),projectId:project.id,
+    projectNumber:project.number,projectTitle:safeText(project.title,150),
+    criteriaIds:criteria.map(c=>c.id),criteriaLabels:criteria.map(c=>c.label),stars,
+    createdAt:serverTimestamp()
+   });
+  }
  };
 }
 
@@ -77,10 +116,27 @@ export function createFirebaseAdmin(config){
   async getImage(id){await verify();const docSnap=await getDoc(ref('media',id));return docSnap.exists()?docSnap.data().dataURL||null:null},
   async getRatings(){await verify();return mapDocs(await getDocs(coll('ratings')))},
   async getFeedback(){await verify();return mapDocs(await getDocs(coll('feedback')))},
-  async watchAnalytics(ratingsCallback,feedbackCallback,errorCallback){await verify();
+  async getSupervisorRatings(){await verify();return mapDocs(await getDocs(coll('supervisorRatings')))},
+  async getSupervisorCriteria(){await verify();const s=await getDoc(ref('settings','supervisorCriteria'));return normalizeCriteria(s.exists()?s.data().criteria:null)},
+  async saveSupervisorCriteria(criteria){await verify();criteria=normalizeCriteria(criteria);
+   if(!criteria.length||criteria.length>10)throw new Error('Choose 1 to 10 assessment criteria.');
+   if(new Set(criteria.map(c=>c.id)).size!==criteria.length||criteria.some(c=>!c.label))throw new Error('Each category needs a unique ID and title.');
+   await setDoc(ref('settings','supervisorCriteria'),{criteria,criteriaIds:criteria.map(c=>c.id),criteriaLabels:criteria.map(c=>c.label),updatedAt:serverTimestamp()});
+   return criteria;
+  },
+  async getSupervisorAccessStatus(){await verify();const s=await getDoc(ref('settings','supervisorAccess'));return Boolean(s.exists()&&s.data().keyHash)},
+  async saveSupervisorPassword(pass){await verify();if(typeof pass!=='string'||pass.length<10||pass.length>64)throw new Error('Passcode must contain 10 to 64 characters.');
+   const existing=await getDoc(ref('settings','supervisorCriteria'));
+   if(!existing.exists())await this.saveSupervisorCriteria(DEFAULT_SUPERVISOR_CRITERIA);
+   const keyHash=await accessHash(config,pass);
+   await setDoc(ref('settings','supervisorAccess'),{keyHash,updatedAt:serverTimestamp()});
+   return true;
+  },
+  async watchAnalytics(ratingsCallback,feedbackCallback,errorCallback,supervisorCallback){await verify();
    const u1=onSnapshot(coll('ratings'),s=>ratingsCallback(mapDocs(s)),errorCallback);
    const u2=onSnapshot(coll('feedback'),s=>feedbackCallback(mapDocs(s)),errorCallback);
-   return ()=>{u1();u2()};
+   const u3=supervisorCallback?onSnapshot(coll('supervisorRatings'),s=>supervisorCallback(mapDocs(s)),errorCallback):()=>{};
+   return ()=>{u1();u2();u3()};
   }
  };
 }
