@@ -48,6 +48,28 @@
    write(k.supervisorRatings,data);
   },
   getAllSupervisorRatings:()=>read(k.supervisorRatings,[]),
+  deleteSubmissions(entries,progress=()=>{}){
+   const allowed=new Set(['ratings','feedback','supervisorRatings']);
+   if(!Array.isArray(entries)||entries.some(e=>!allowed.has(e.kind)||typeof e.id!=='string'||!e.id))throw new Error('Invalid submission selection.');
+   const identity=(kind,r)=>kind==='feedback'?String(r.visitorCode):JSON.stringify([kind==='ratings'?r.visitorCode:r.supervisorUid,r.projectId]);
+   let removed=0;
+   const visitKey='fair:v1:'+c.eventId+':'+c.branchId;const saved=read(visitKey,null);
+   for(const kind of allowed){
+    const ids=new Set(entries.filter(e=>e.kind===kind).map(e=>e.id));
+    if(!ids.size)continue;
+    const before=read(k[kind],[]),after=before.filter(r=>!ids.has(identity(kind,r)));
+    write(k[kind],after);
+    if(saved?.visitor?.code){
+     for(const row of before.filter(r=>ids.has(identity(kind,r))&&r.visitorCode===saved.visitor.code)){
+      if(kind==='ratings'&&saved.ratings)delete saved.ratings[row.projectId];
+      if(kind==='feedback')saved.survey=null;
+     }
+     write(visitKey,saved);
+    }
+    removed+=before.length-after.length;progress(removed,entries.length);
+   }
+   return removed;
+  },
   clearAnalytics(){write(k.ratings,[]);write(k.feedback,[]);write(k.supervisorRatings,[])},
   exportSnapshot(){return {projects:getProjects(),survey:getSurvey(),ratings:api.getRatings(),feedback:api.getFeedback()}}
  };

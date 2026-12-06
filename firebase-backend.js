@@ -5,7 +5,7 @@
  */
 import {initializeApp,getApps,getApp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {getAuth,signInAnonymously,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,updateDoc,deleteDoc,onSnapshot,serverTimestamp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,updateDoc,deleteDoc,onSnapshot,serverTimestamp,writeBatch} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 function context(config){
  const f=config.firebase?.config;
@@ -119,6 +119,21 @@ export function createFirebaseAdmin(config){
   async getRatings(){await verify();return mapDocs(await getDocs(coll('ratings')))},
   async getFeedback(){await verify();return mapDocs(await getDocs(coll('feedback')))},
   async getSupervisorRatings(){await verify();return mapDocs(await getDocs(coll('supervisorRatings')))},
+  async deleteSubmissions(entries,progress=()=>{}){
+   await verify();
+   const allowed=new Set(['ratings','feedback','supervisorRatings']);
+   if(!Array.isArray(entries)||entries.some(e=>!allowed.has(e.kind)||typeof e.id!=='string'||!e.id||e.id.includes('/')))throw new Error('Invalid submission selection.');
+   const unique=[...new Map(entries.map(e=>[e.kind+':'+e.id,e])).values()];
+   let completed=0;
+   // Small batches keep security-rule document access within the batch budget.
+   for(let i=0;i<unique.length;i+=20){
+    const chunk=unique.slice(i,i+20),batch=writeBatch(db);
+    for(const e of chunk)batch.delete(ref(e.kind,e.id));
+    try{await batch.commit()}catch(err){throw new Error(completed+' of '+unique.length+' selected records processed before deletion stopped. '+err.message)}
+    completed+=chunk.length;progress(completed,unique.length);
+   }
+   return completed;
+  },
   async getSupervisorCriteria(){await verify();const s=await getDoc(ref('settings','supervisorCriteria'));return normalizeCriteria(s.exists()?s.data().criteria:null)},
   async saveSupervisorCriteria(criteria){await verify();criteria=normalizeCriteria(criteria);
    if(!criteria.length||criteria.length>10)throw new Error('Choose 1 to 10 assessment criteria.');

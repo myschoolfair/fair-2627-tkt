@@ -8,6 +8,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const tabs=['overview','projects','survey','supervisor','data'];
 const questionTypes={rating:'5-star rating',select:'Single choice',multi:'Multiple choice',short:'Short answer',paragraph:'Paragraph'};
 let db=null,projects=[],survey=[],ratings=[],feedback=[],supervisorRatings=[],supervisorCriteria=[],supervisorAccessSet=false,tab='overview',editing=null,upload=null,unwatch=null,authenticated=false;
+let submissionKind='ratings',submissionSearch='',submissionPage=0,submissionSelected=new Set(),submissionBusy=false,submissionNotice='';
 let selectedProjectIds=new Set(), bulkBusy=false, bulkImagePreview=[], bulkImageIssues=[];
 function message(s,isError=false){const t=document.getElementById('admin-toast');if(t){t.textContent=s;t.className='admin-toast '+(isError?'error':'success');setTimeout(()=>{t.className='admin-toast'},4500)}}
 function safeDate(x){if(!x)return '';if(typeof x.toDate==='function')return x.toDate().toISOString();if(x.seconds)return new Date(x.seconds*1000).toISOString();return String(x)}
@@ -59,9 +60,10 @@ body.admin-active .app-shell{max-width:1120px}body.admin-active .view{padding:22
 function goVisitor(){location.href=location.href.replace(/[?#].*$/,'')}
 function mount(){document.body.classList.add('admin-active');css();let m=document.getElementById('admin-toast');if(!m){m=document.createElement('div');m.id='admin-toast';m.className='admin-toast';document.body.appendChild(m)}}
 function layout(inner){root.className='view admin-view';root.innerHTML=`<div class="admin-top"><div><span class="admin-sub">FAIR MANAGEMENT STUDIO · 2026–27</span><h1>Control <span class="gradient-text">Center</span></h1><p>Projects, survey builder and rating analytics · ${LIVE?'<span class="admin-live">LIVE FIREBASE</span>':'<span class="admin-preview">LOCAL DEMONSTRATION — NOT ONLINE</span>'}</p></div><div class="admin-actions"><button class="admin-btn" id="admin-visitor">↗ Visitor app</button>${LIVE?'<button class="admin-btn" id="admin-signout">Sign out</button>':''}</div></div><nav class="admin-tabs">${tabs.map(t=>`<button data-tab="${t}" class="admin-tab ${tab===t?'on':''}">${({overview:'Overview',projects:'Projects',survey:'Survey Builder',supervisor:'Supervisors',data:'Live Data & Export'})[t]}</button>`).join('')}</nav><div id="admin-content">${inner}</div>`;
- document.getElementById('admin-visitor').onclick=()=>{goVisitor()};
- document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
- if(LIVE)document.getElementById('admin-signout').onclick=async()=>{if(unwatch){unwatch();unwatch=null}await db.logout();authenticated=false;renderLogin()};
+ document.getElementById('admin-visitor').disabled=submissionBusy;document.getElementById('admin-visitor').onclick=()=>{if(!submissionBusy)goVisitor()};
+ document.querySelectorAll('[data-tab]').forEach(b=>{b.disabled=submissionBusy;b.onclick=()=>{if(submissionBusy)return;tab=b.dataset.tab;render()}});
+ if(LIVE)document.getElementById('admin-signout').disabled=submissionBusy;
+ if(LIVE)document.getElementById('admin-signout').onclick=async()=>{if(submissionBusy)return;if(unwatch){unwatch();unwatch=null}await db.logout();authenticated=false;submissionSelected.clear();submissionSearch='';submissionPage=0;submissionNotice='';renderLogin()};
 }
 async function refresh(){projects=await Promise.resolve(db.getProjects());survey=await Promise.resolve(db.getSurveyQuestions());ratings=await Promise.resolve(db.getRatings());feedback=await Promise.resolve(db.getFeedback());
  supervisorRatings=await Promise.resolve(!LIVE?db.getAllSupervisorRatings():db.getSupervisorRatings());
@@ -422,11 +424,78 @@ function exportSupervisorRatings(){csvDownload(`fair_${C.branchId}_supervisor_as
 function supervisorDataHtml(){const score=supervisorSummaries();return `<section class="admin-panel"><div class="admin-row" style="justify-content:space-between"><h2>Supervisor assessment results</h2><button class="admin-btn main" id="export-supervisor">↓ Export supervisor CSV</button></div><p class="admin-muted">These assessments are independent from visitor votes. Each supervisor rates a counter once across the configured categories.</p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Project</th><th>Supervisor assessments</th><th>Overall category average ★</th></tr></thead><tbody>${score.map(p=>`<tr><td>#${p.number} ${esc(p.title)}</td><td>${p.count}</td><td>${p.average}</td></tr>`).join('')||'<tr><td colspan="3">No supervisor assessments received yet.</td></tr>'}</tbody></table></div></section>`}
 function exportRatings(){csvDownload(`fair_${C.branchId}_ratings.csv`,ratings.map(r=>({date:safeDate(r.createdAt),visitorId:r.visitorCode||'',visitorName:r.visitorName||'',projectNumber:r.projectNumber||'',projectId:r.projectId,projectTitle:r.projectTitle||'',stars:r.stars}))) }
 function exportFeedback(){csvDownload(`fair_${C.branchId}_survey.csv`,feedback.map(r=>{const ans=r.answers||{};let o={date:safeDate(r.submittedAt||r.createdAt),visitorId:r.visitorCode||'',visitorName:r.visitorName||''};for(const q of survey)o[q.title]=Array.isArray(ans[q.id])?ans[q.id].join('; '):(ans[q.id]??'');for(const [k,v] of Object.entries(ans))if(!survey.some(q=>q.id===k))o['Previous question '+k]=Array.isArray(v)?v.join('; '):v;return o}))}
-function renderData(){const score=summaries();layout(`<section class="admin-panel"><div class="admin-row" style="justify-content:space-between"><h2>Ratings and feedback</h2><button class="admin-btn" id="reload-data">↻ Refresh</button></div>${metrics()}<p class="admin-muted">${LIVE?'Live Firestore listener is enabled when signed in.': 'Demo data comes from this browser only. Resetting a visitor session does not delete the analytics log.'}</p><div class="admin-row"><button class="admin-btn main" id="export-ratings">↓ Export all ratings CSV</button><button class="admin-btn main" id="export-feedback">↓ Export survey CSV</button><button class="admin-btn" id="export-summary">↓ Project summary CSV</button></div><div class="admin-table-wrap" style="margin-top:15px"><table class="admin-table"><thead><tr><th>Project</th><th>Rating count</th><th>Average ★</th></tr></thead><tbody>${score.map(p=>`<tr><td>#${p.number} ${esc(p.title)}</td><td>${p.count}</td><td>${p.average}</td></tr>`).join('')||'<tr><td colspan="3">No ratings have been submitted yet.</td></tr>'}</tbody></table></div></section>${supervisorDataHtml()}${LIVE?'':`<section class="admin-panel"><h2>Testing controls</h2><p class="admin-muted">Only available in local demonstration mode. This clears demonstration analytics, not visitor project data.</p><button class="admin-btn danger" id="clear-test-analytics">Clear demo ratings and survey results</button></section>`}`);
- document.getElementById('reload-data').onclick=async()=>{await refresh();message('Data refreshed');renderData()};
+const SUBMISSION_TYPES={ratings:'Visitor project ratings',feedback:'Visitor surveys',supervisorRatings:'Supervisor assessments'};
+const SUBMISSION_PAGE_SIZE=50;
+function submissionId(kind,r){if(LIVE)return typeof r.id==='string'?r.id:'';return kind==='feedback'?String(r.visitorCode||''):JSON.stringify([kind==='ratings'?r.visitorCode:r.supervisorUid,r.projectId])}
+function submissionRows(kind){
+ const raw=kind==='ratings'?ratings:kind==='feedback'?feedback:supervisorRatings;
+ return raw.map(r=>{
+  const id=submissionId(kind,r),name=kind==='supervisorRatings'?r.supervisorName:r.visitorName;
+  const code=kind==='supervisorRatings'?(r.supervisorUid?'SUP-'+String(r.supervisorUid).slice(0,8).toUpperCase():''):r.visitorCode;
+  const target=kind==='feedback'?'Fair feedback':['#'+(r.projectNumber??'?'),r.projectTitle||r.projectId||''].join(' ');
+  const details=kind==='feedback'?Object.entries(r.answers||{}).map(([k,v])=>[(survey.find(q=>q.id===k)?.title||k),Array.isArray(v)?v.join('; '):String(v??'')]):
+   kind==='supervisorRatings'?(r.criteriaLabels||[]).map((label,i)=>[label,(r.stars||[])[i]+' ★']):[['Rating',String(r.stars??'')+' ★']];
+  const date=safeDate(r.submittedAt||r.createdAt);
+  const result=kind==='feedback'?'Completed':kind==='supervisorRatings'?((r.stars||[]).length?((r.stars||[]).reduce((a,b)=>a+Number(b),0)/r.stars.length).toFixed(2)+' ★':'—'):String(r.stars??'')+' ★';
+  return {kind,id,name:name||'Unnamed',code:code||'',target,date,result,details};
+ }).filter(r=>r.id).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
+}
+function submissionFiltered(){const q=submissionSearch.toLowerCase().trim();return submissionRows(submissionKind).filter(r=>[r.name,r.code,r.target,r.date,r.id,r.result].join(' ').toLowerCase().includes(q))}
+function submissionManagerHtml(){
+ const counts=Object.fromEntries(Object.keys(SUBMISSION_TYPES).map(k=>[k,submissionRows(k).length]));
+ return `<section class="admin-panel" id="submission-manager"><h2>Manage submissions</h2><p class="admin-muted">Delete selected visitor ratings, visitor surveys or supervisor assessments. Deleting a submission permanently removes its score or feedback. The same person can submit again after refreshing. Export CSVs before deleting if you need a backup.</p>
+ <div class="admin-row" role="group" aria-label="Submission type">${Object.entries(SUBMISSION_TYPES).map(([k,label])=>`<button type="button" class="admin-btn ${submissionKind===k?'main':''}" data-sub-kind="${k}" aria-pressed="${submissionKind===k}" ${submissionBusy?'disabled':''}>${label} (${counts[k]})</button>`).join('')}</div>
+ <label class="admin-label" for="submission-search">Search name, ID or counter</label><input class="admin-input" id="submission-search" value="${esc(submissionSearch)}" placeholder="Search submissions" ${submissionBusy?'disabled':''}>
+ <div id="submission-results"></div>
+ <p id="submission-notice" class="admin-bulk-status" role="status">${esc(submissionNotice)}</p>
+ <div class="admin-note" style="margin-top:16px"><strong>Pre-fair cleanup · ${esc(C.branchId.toUpperCase())} only</strong><p>Delete all visitor ratings, visitor surveys and supervisor assessments in this branch. Projects, pictures, question settings, staff PINs, and visitor IDs are retained. Use before the fair starts, when nobody is submitting.</p><button class="admin-btn danger" id="delete-all-submissions" type="button" ${submissionBusy||!Object.values(counts).some(Boolean)?'disabled':''}>Delete all submissions (${Object.values(counts).reduce((a,b)=>a+b,0)})</button></div></section>`;
+}
+function renderSubmissionRows(){
+ const el=document.getElementById('submission-results');if(!el)return;
+ const all=submissionRows(submissionKind),valid=new Set(all.map(r=>r.id));
+ for(const id of submissionSelected)if(!valid.has(id))submissionSelected.delete(id);
+ const filtered=submissionFiltered(),pages=Math.max(1,Math.ceil(filtered.length/SUBMISSION_PAGE_SIZE));submissionPage=Math.min(submissionPage,pages-1);
+ const listed=filtered.slice(submissionPage*SUBMISSION_PAGE_SIZE,(submissionPage+1)*SUBMISSION_PAGE_SIZE);
+ el.innerHTML=`<div class="admin-bulk-toolbar"><button type="button" class="admin-btn subtle" id="submission-select" ${submissionBusy||!filtered.length?'disabled':''}>Select all matching (${filtered.length})</button><button type="button" class="admin-btn subtle" id="submission-clear" ${submissionBusy||!submissionSelected.size?'disabled':''}>Clear selection</button><button type="button" class="admin-btn danger" id="submission-delete" ${submissionBusy||!submissionSelected.size?'disabled':''}>Delete selected (${submissionSelected.size})</button></div><p class="admin-muted">${submissionSelected.size} selected (including any hidden by search) · ${filtered.length} matching · ${all.length} total</p><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Select</th><th>Participant / ID</th><th>Counter / survey</th><th>Result</th><th>Date</th></tr></thead><tbody>${listed.map((r,i)=>`<tr><td><input type="checkbox" style="accent-color:#a36bff;width:17px;height:17px" data-sub-row="${i}" aria-label="Select ${esc(r.name)} ${esc(r.target)}" ${submissionSelected.has(r.id)?'checked':''} ${submissionBusy?'disabled':''}></td><td>${esc(r.name)}<br><small>${esc(r.code)}</small></td><td>${esc(r.target)}</td><td><details><summary>${esc(r.result)}</summary>${r.details.map(([k,v])=>`<div><b>${esc(k)}</b>: ${esc(v)}</div>`).join('')}</details></td><td>${esc(r.date?new Date(r.date).toLocaleString(): '—')}</td></tr>`).join('')||'<tr><td colspan="5">No matching submissions.</td></tr>'}</tbody></table></div><div class="admin-row" style="margin-top:10px"><button class="admin-btn" id="submission-prev" ${submissionBusy||submissionPage===0?'disabled':''}>Previous</button><small>Page ${submissionPage+1} of ${pages}</small><button class="admin-btn" id="submission-next" ${submissionBusy||submissionPage+1>=pages?'disabled':''}>Next</button></div>`;
+ el.querySelectorAll('[data-sub-row]').forEach(c=>c.onchange=()=>{const id=listed[Number(c.dataset.subRow)].id;c.checked?submissionSelected.add(id):submissionSelected.delete(id);renderSubmissionRows()});
+ document.getElementById('submission-select').onclick=()=>{for(const r of filtered)submissionSelected.add(r.id);renderSubmissionRows()};
+ document.getElementById('submission-clear').onclick=()=>{submissionSelected.clear();renderSubmissionRows()};
+ document.getElementById('submission-prev').onclick=()=>{submissionPage--;renderSubmissionRows()};
+ document.getElementById('submission-next').onclick=()=>{submissionPage++;renderSubmissionRows()};
+ document.getElementById('submission-delete').onclick=()=>deleteSubmissionSelection(false);
+}
+function attachSubmissionManager(){
+ document.querySelectorAll('[data-sub-kind]').forEach(b=>b.onclick=()=>{if(submissionBusy)return;submissionKind=b.dataset.subKind;submissionSelected.clear();submissionSearch='';submissionPage=0;renderData()});
+ document.getElementById('submission-search').oninput=e=>{submissionSearch=e.target.value;submissionPage=0;renderSubmissionRows()};
+ document.getElementById('delete-all-submissions').onclick=()=>deleteSubmissionSelection(true);
+ renderSubmissionRows();
+}
+async function deleteSubmissionSelection(all){
+ if(submissionBusy||!authenticated)return;
+ submissionBusy=true;submissionNotice='Checking submissions…';renderData();
+ try{
+  // Use a fresh read before deleting all; the confirmed snapshot is the only target.
+  if(all)await refresh();
+  const entries=all?Object.keys(SUBMISSION_TYPES).flatMap(submissionRows):submissionRows(submissionKind).filter(r=>submissionSelected.has(r.id));
+  if(!entries.length){submissionNotice='No submissions selected.';return}
+  const branch=C.branchId.toUpperCase();
+  if(all){
+   const counts=Object.keys(SUBMISSION_TYPES).map(k=>SUBMISSION_TYPES[k]+': '+entries.filter(r=>r.kind===k).length).join('\n');
+   const phrase='DELETE '+branch;
+   if(prompt('Permanently delete ALL '+entries.length+' submissions for '+branch+'?\n'+counts+'\n\nExport backups first if needed. Projects and settings are not affected.\nType '+phrase+' to confirm.')!==phrase){submissionNotice='Delete all cancelled.';return}
+  }else if(!confirm('Permanently delete '+entries.length+' selected '+SUBMISSION_TYPES[submissionKind].toLowerCase()+' in '+branch+'? This cannot be undone.')){submissionNotice='Deletion cancelled.';return}
+  const n=await db.deleteSubmissions(entries.map(({kind,id})=>({kind,id})),(done,total)=>{submissionNotice='Deleting '+done+' of '+total+'…';const notice=document.getElementById('submission-notice');if(notice)notice.textContent=submissionNotice});
+  submissionSelected.clear();submissionPage=0;submissionNotice='Deletion complete: '+n+' submission(s) processed.';
+  await refresh();message(submissionNotice);
+ }catch(err){submissionNotice='Deletion stopped: '+(err.message||err)+'. Refresh and check remaining records before retrying.';message(submissionNotice,true);try{await refresh()}catch{}}
+ finally{submissionBusy=false;if(tab==='data')renderData();else render()}
+}
+
+function renderData(){const focus=document.activeElement?.id==='submission-search';const cursor=focus?document.activeElement.selectionStart:null;const score=summaries();layout(`<section class="admin-panel"><div class="admin-row" style="justify-content:space-between"><h2>Ratings and feedback</h2><button class="admin-btn" id="reload-data">↻ Refresh</button></div>${metrics()}<p class="admin-muted">${LIVE?'Live Firestore listener is enabled when signed in.': 'Demo data comes from this browser only. Resetting a visitor session does not delete the analytics log.'}</p><div class="admin-row"><button class="admin-btn main" id="export-ratings">↓ Export all ratings CSV</button><button class="admin-btn main" id="export-feedback">↓ Export survey CSV</button><button class="admin-btn" id="export-summary">↓ Project summary CSV</button></div><div class="admin-table-wrap" style="margin-top:15px"><table class="admin-table"><thead><tr><th>Project</th><th>Rating count</th><th>Average ★</th></tr></thead><tbody>${score.map(p=>`<tr><td>#${p.number} ${esc(p.title)}</td><td>${p.count}</td><td>${p.average}</td></tr>`).join('')||'<tr><td colspan="3">No ratings have been submitted yet.</td></tr>'}</tbody></table></div></section>${supervisorDataHtml()}${submissionManagerHtml()}`);
+ document.getElementById('reload-data').disabled=submissionBusy;document.getElementById('reload-data').onclick=async()=>{if(submissionBusy)return;await refresh();message('Data refreshed');renderData()};
  document.getElementById('export-ratings').onclick=exportRatings;document.getElementById('export-feedback').onclick=exportFeedback;document.getElementById('export-supervisor').onclick=exportSupervisorRatings;
  document.getElementById('export-summary').onclick=()=>csvDownload(`fair_${C.branchId}_project_summary.csv`,score);
- if(!LIVE)document.getElementById('clear-test-analytics').onclick=async()=>{if(!confirm('Clear all demo analytics? This does not affect actual Firebase data.'))return;db.clearAnalytics();await refresh();renderData()};
+ attachSubmissionManager();if(focus&&!submissionBusy){const el=document.getElementById('submission-search');el?.focus({preventScroll:true});if(cursor!==null)el?.setSelectionRange(cursor,cursor)}
 }
 function render(){if(!authenticated){renderLogin();return}if(tab==='projects')renderProjects();else if(tab==='survey')renderSurvey();else if(tab==='supervisor')renderSupervisorAdmin();else if(tab==='data')renderData();else renderOverview()}
 function renderLogin(){root.innerHTML=`<div class="admin-login admin-panel"><span class="admin-sub">AUTHORIZED ACCESS</span><h1>Fair <span class="gradient-text">Administration</span></h1><p class="admin-muted">Sign in with your Firebase admin email and password. The database also checks a secure administrator role before allowing changes.</p><form id="login-form"><label class="admin-label">Admin email</label><input class="admin-input" id="admin-email" type="email" required autocomplete="username"><label class="admin-label">Password</label><input class="admin-input" id="admin-password" type="password" required autocomplete="current-password"><button class="admin-btn main" style="margin-top:20px" type="submit">Sign in</button><p role="status" id="login-error" class="admin-hint"></p></form><button class="admin-btn" id="back-visitor" style="margin-top:12px">← Visitor app</button></div>`;
