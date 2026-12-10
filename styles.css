@@ -235,3 +235,22 @@ body > nav.bottom-nav .bottom-action{min-height:52px;touch-action:manipulation}
   .topbar>.visitor-tag{margin-left:auto;max-width:42vw;font-size:9px;padding:7px}
 }
 @media(max-width:355px){.brand-mark.robot-mark{width:35px;height:35px;flex-basis:35px}.top-school-logo{width:90px}.brand{gap:7px}}
+
+/* Pre-opening screen: independent of existing visitor/session UI. */
+.event-closed #view,.event-closed #modal-root,.event-closed body>nav.bottom-nav,.event-closed nav.bottom-nav{display:none!important}
+.event-gate[hidden],.event-clock[hidden]{display:none!important}
+.event-gate{min-height:90vh;padding:0 0 24px;color:#f2f3ff}
+.event-gate-content{text-align:center;max-width:540px;margin:18px auto 0}
+.event-gate-content h1{font-size:clamp(32px,8vw,51px);margin:10px 0 0}
+.event-gate-robot{display:block;width:min(50vw,240px);height:auto;aspect-ratio:660/718;object-fit:cover;border-radius:25px;margin:18px auto}
+.event-gate-card{padding:22px 14px;text-align:center}
+.event-gate-tag{font-size:11px;font-weight:850;letter-spacing:.14em;color:#aef4ff}
+.event-gate-card h2{font-size:clamp(20px,5vw,29px);margin:12px 0 5px}
+#gate-date{font-size:13px;color:#bac8e8;margin:5px 0 18px}
+.event-clock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:16px 0}
+.event-clock>div{background:#101e45;border:1px solid #627ac2;border-radius:12px;padding:12px 3px}
+.event-clock strong{display:block;font-size:clamp(23px,6.4vw,36px);color:#85f7fc;font-variant-numeric:tabular-nums;line-height:1.1}
+.event-clock small{display:block;font-size:9px;letter-spacing:.04em;margin-top:7px;color:#c5c9e9}
+.event-gate-card .microcopy{margin:15px 0 0;line-height:1.5}
+
+body.event-closed{overflow:auto!important}

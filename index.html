@@ -10,7 +10,7 @@
   
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="preload" as="image" href="./assets/school_logo.webp">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=20261210-over">
 </head>
 <body>
   <div class="starfield" aria-hidden="true"><i style="--x:8%;--y:6%;--s:3px;--d:5s;--delay:-2s;--c:#7fddff"></i><i style="--x:23%;--y:10%;--s:2px;--d:7s;--delay:-4s;--c:#ab87ff"></i><i style="--x:68%;--y:4%;--s:2px;--d:5s;--delay:-3s;--c:#74faff"></i><i style="--x:90%;--y:14%;--s:3px;--d:6s;--delay:-4s;--c:#be87ff"></i><i style="--x:97%;--y:42%;--s:2px;--d:7s;--delay:-1s;--c:#70d0ff"></i><i style="--x:6%;--y:36%;--s:2px;--d:9s;--delay:-5s;--c:#ac97ff"></i><i style="--x:15%;--y:56%;--s:1px;--d:6s;--delay:-2s;--c:#8cdfff"></i><i style="--x:86%;--y:64%;--s:3px;--d:8s;--delay:-3s;--c:#70cfff"></i><i style="--x:95%;--y:88%;--s:2px;--d:8s;--delay:-7s;--c:#dbadff"></i><i style="--x:43%;--y:89%;--s:2px;--d:10s;--delay:-4s;--c:#7ee9ff"></i><i style="--x:7%;--y:94%;--s:2px;--d:6s;--delay:-5s;--c:#c8a8ff"></i><i style="--x:71%;--y:79%;--s:1px;--d:7s;--delay:-2s;--c:#65fff2"></i><i style="--x:81%;--y:27%;--s:2px;--d:7s;--delay:-5s;--c:#b195ff"></i><i style="--x:36%;--y:15%;--s:2px;--d:8s;--delay:-1s;--c:#7fcaff"></i><i style="--x:53%;--y:29%;--s:2px;--d:6s;--delay:-4s;--c:#f4b4ff"></i><i style="--x:25%;--y:71%;--s:2px;--d:5s;--delay:-3s;--c:#66d1ff"></i><i style="--x:60%;--y:53%;--s:2px;--d:7s;--delay:-5s;--c:#a68aff"></i><i style="--x:90%;--y:97%;--s:2px;--d:7s;--delay:-2s;--c:#78dbff"></i></div>
@@ -29,16 +29,17 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <noscript>Please enable JavaScript to use the fair app.</noscript>
 
-<script src="./config.js"></script>
+<script src="./config.js?v=20261210-over"></script>
+<script src="./event-control.js?v=20261210-over"></script>
 <script src="./demo-data.js"></script>
-<script src="./demo-backend.js"></script>
-<script src="./app.js"></script>
+<script src="./demo-backend.js?v=20261210-over"></script>
+<script src="./app.js?v=20261210-over"></script>
 <script>
 window.loadFairAdmin=function(){
   if(window.startFairAdmin)return window.startFairAdmin();
   if(window.__adminScriptLoading)return;
   window.__adminScriptLoading=true;
-  const script=document.createElement('script');script.src='./admin.js';
+  const script=document.createElement('script');script.src='./admin.js?v=20261210-over';
   script.onload=()=>window.startFairAdmin();
   script.onerror=()=>{document.getElementById('view').textContent='Could not load administrator interface. Please check your connection.'};
   document.body.appendChild(script);

@@ -51,14 +51,15 @@
   function renderWelcome(){state.screen='welcome';setView(`${header(false)}<section class="welcome-hero"><div class="welcome-heading"><div class="welcome-kicker"><span class="pulse-dot"></span><span class="eyebrow">WELCOME, EXPLORER</span></div><h1>Science, STEAM,<br>Computing and<br>Math Fair <small class="gradient-text">2026-27</small></h1><div class="theme-line"><span>✦</span> EXPLORE · DISCOVER · INNOVATE <span>✦</span></div></div><div class="robot-theater photo-theater" aria-hidden="true"><span class="robot-beam"></span><span class="robot-aura"></span><span class="orbit-particle one"></span><span class="orbit-particle two"></span><img class="real-robot-img" src="${HERO_ART}" width="660" height="718" decoding="async" alt=""><span class="photo-scan"></span><div class="robot-hud"><span class="hud-ring"></span><span class="hud-corner tl"></span><span class="hud-corner br"></span><span class="scan-pin"></span></div><span class="floating-spark" style="--left:15%;--top:24%;--lag:-1s"></span><span class="floating-spark" style="--left:78%;--top:19%;--lag:-2.7s;--size:3px"></span><span class="floating-spark" style="--left:84%;--top:71%;--lag:-.6s;--duration:5s"></span><span class="floating-spark" style="--left:10%;--top:78%;--lag:-4s;--size:3px"></span></div><p class="intro">Meet our young innovators. Discover amazing projects, share your ratings and make every visit count.</p><form id="welcome-form" class="entry-card"><label class="field-label" for="visitor-name">YOUR NAME</label><input id="visitor-name" class="text-input" type="text" autocomplete="name" maxlength="70" minlength="1" placeholder="Enter your full name" required><button id="start-btn" class="primary-btn" type="submit">Start my visit ${icon.arrow}</button><p class="microcopy" style="text-align:center;margin:10px 0 0">No sign-up needed.</p><p id="welcome-error" class="error-text" hidden></p></form><div class="staff-entry-panel"><span class="staff-divider">STAFF ACCESS</span><button id="supervisor-entry" class="supervisor-entry" type="button">♢ &nbsp; Log in as Supervisor →</button><p class="microcopy">For authorized school supervisors only.</p></div><div style="text-align:center;margin-top:11px">${modeText()}</div></section>`,'welcome-view');document.getElementById('welcome-form').addEventListener('submit',startJourney);document.getElementById('supervisor-entry').addEventListener('click',renderSupervisorLogin);
     if(!firebaseMode){const b=document.createElement('button');b.type='button';b.className='admin-demo-entry';b.textContent='⚙ Open admin demo';b.onclick=()=>{location.hash='admin';window.loadFairAdmin()};view.appendChild(b)}
   }
-  function renderSupervisorLogin(){
+  function renderSupervisorLogin(fromCountdown=false){
     if (state.busy) return;
     const returnScreen = state.screen;
+    const preEventEntry = fromCountdown === true;
     state.screen='supervisor-login';setView(`${header(false)}<section class="inner-head"><button id="staff-back" class="back-link" type="button">← Back to the fair</button><div class="eyebrow" style="margin-top:26px">STAFF ASSESSMENT ACCESS</div><h1>Supervisor <span class="gradient-text">Login</span></h1><p>Use your staff name and the shared passcode from your branch administrator. Every supervisor gets a separate rating record on their own device.</p></section><form class="entry-card staff-login" id="staff-login-form"><label class="field-label" for="staff-name">YOUR NAME</label><input id="staff-name" class="text-input" type="text" maxlength="70" minlength="2" autocomplete="name" placeholder="Enter staff name" required><label class="field-label" for="staff-password" style="margin-top:16px">SUPERVISOR PASSCODE</label><input id="staff-password" class="text-input" type="password" autocomplete="off" minlength="4" maxlength="4" inputmode="numeric" pattern="[0-9]{4}" placeholder="Enter 4-digit PIN" required><button id="staff-start" class="primary-btn full" type="submit">Enter Supervisor Mode ${icon.arrow}</button><p class="microcopy">A separate 1–5 star score is saved for each assessment category. Each staff browser can assess each project once.</p><p class="error-text" id="staff-login-error" role="alert" hidden></p></form>`, 'menu-view');
     const form = document.getElementById('staff-login-form');
     const submit = document.getElementById('staff-start');
     const error = document.getElementById('staff-login-error');
-    document.getElementById('staff-back').onclick = () => renderScreen(returnScreen);
+    document.getElementById('staff-back').onclick = () => returnFromStaff(returnScreen);
     form.onsubmit = event => {
       event.preventDefault();
       if (submit.disabled) return;
@@ -76,11 +77,13 @@
         try {
           record = await backend.loginSupervisor(name, passcode);
           if (!form.isConnected) return;
-          const [criteria, ratings] = await Promise.all([
-            backend.getSupervisorCriteria(), backend.getSupervisorRatings()
+          const [criteria, ratings, staffProjects] = await Promise.all([
+            backend.getSupervisorCriteria(), backend.getSupervisorRatings(),
+            preEventEntry ? (firebaseMode ? backend.getPublishedProjects() : Promise.resolve(backend.getProjects().filter(p=>p.published))) : Promise.resolve(projects)
           ]);
           if (!form.isConnected) return;
 
+          projects = staffProjects;
           visitBeforeSupervisor = {
             screen: returnScreen, visitor: state.visitor, ratings: state.ratings,
             survey: state.survey, filter: state.filter, query: state.query
@@ -123,7 +126,7 @@
     }
     Object.assign(state, visitBeforeSupervisor, {mode: 'visitor', supervisor: null, supervisorCriteria: []});
     visitBeforeSupervisor = null;
-    renderScreen(state.screen);
+    returnFromStaff(state.screen);
     window.scrollTo(0, 0);
   }
   async function startJourney(event){event.preventDefault();if(state.busy)return;state.mode='visitor';state.supervisor=null;const input=document.getElementById('visitor-name');const name=input.value.trim();if(!name){input.focus();return}const btn=document.getElementById('start-btn');const error=document.getElementById('welcome-error');state.busy=true;btn.disabled=true;btn.textContent='Creating your journey…';error.hidden=true;try{if(firebaseMode){state.visitor=await adapter.ensureVisitor(name);state.ratings=await adapter.getRatings();state.survey=await adapter.getSurvey();}else{state.visitor={name:name.slice(0,70),code:createId()};state.ratings={};state.survey=null;}localWrite();renderScreen(state.survey?'thanks':'menu');window.scrollTo(0,0);}catch(e){error.hidden=false;error.textContent='Could not create visitor ID. Check your connection and try again.';console.error(e);btn.disabled=false;btn.textContent='Create my visitor ID →';}finally{state.busy=false;}}
@@ -274,11 +277,11 @@
   }
   function renderScreen(screen){closeProject();if(screen==='supervisor-done')renderSupervisorDone();else if(screen==='menu')renderMenu();else if(screen==='journey')renderJourney();else if(screen==='survey')renderSurvey();else if(screen==='thanks')renderThanks();else renderWelcome();}
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.project)closeProject();if(e.key==='Tab'&&state.project){const sheet=modalRoot.querySelector('.modal-sheet');if(!sheet)return;const nodes=[...sheet.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])')];if(!nodes.length)return;const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){last.focus();e.preventDefault()}else if(!e.shiftKey&&document.activeElement===last){first.focus();e.preventDefault()}}});
-  async function init(){
+  async function loadVisitor(){
     const saved=localRead();
     if(firebaseMode){
       try{
-        const module=await import('./firebase-backend.js');adapter=module.createFirebaseAdapter(cfg);
+        if(!adapter){const module=await import('./firebase-backend.js?v=20261210-over');adapter=module.createFirebaseAdapter(cfg)}
         // Authenticate before accessing public project and survey collections.
         if(saved.visitor?.name){state.visitor=await adapter.ensureVisitor(saved.visitor.name)}
         projects=await adapter.getPublishedProjects();
@@ -291,6 +294,62 @@
       surveyQuestions=await Promise.resolve(window.FAIR_DEMO.getSurveyQuestions());
       if(saved.visitor?.name&&saved.visitor?.code){state.visitor=saved.visitor;state.ratings=saved.ratings||{};state.survey=saved.survey||null;renderScreen(state.survey?'thanks':'menu')}else renderWelcome();
     }
+  }
+  // The event gate is separate from the current visit: closing it never resets a visitor ID.
+  let gate,gateTimer,loaded=false,loading=false,eventOpen=false,lastVerified=false,lastStatus=FAIR_EVENT.normalize(null);
+  // The public gate does not restrict authenticated supervisor testing.
+  function revealFair(){
+   clearInterval(gateTimer);gateTimer=null;if(gate)gate.hidden=true;
+   document.body.classList.remove('event-closed');view.inert=false;modalRoot.inert=false;
+  }
+  function returnFromStaff(screen){
+   state.screen=screen;
+   if(loaded)renderScreen(screen);else{closeProject();view.innerHTML=''}
+   if(cfg.eventControl?.enabled)paintGate(lastStatus,lastVerified);
+   else if(!loaded)renderScreen(screen);
+  }
+  function paintGate(status,verified){
+   lastStatus=status;lastVerified=verified;eventOpen=verified&&status.live;
+   if(!status.ended&&(staffMode()||state.screen==='supervisor-login')){revealFair();return}
+
+   if(eventOpen){
+    revealFair();
+    if(!loaded&&!loading){loading=true;loadVisitor().finally(()=>{loaded=true;loading=false})}
+    return;
+   }
+   document.body.classList.add('event-closed');view.inert=true;modalRoot.inert=true;
+   if(!gate){gate=document.createElement('section');gate.id='event-gate';gate.className='event-gate';document.getElementById('app').appendChild(gate)}
+   gate.hidden=false;
+   if(status.ended&&verified){
+    clearInterval(gateTimer);gateTimer=null;
+    gate.innerHTML=`${header(false)}<div class="event-gate-content"><div class="eyebrow">SCIENCE · STEAM · COMPUTING · MATH</div><h1>Fair <span class="gradient-text">2026–27</span></h1><img class="event-gate-robot" src="./assets/robot_welcome.webp" alt="Friendly fair robot" width="660" height="718"><div class="entry-card event-gate-card"><div class="event-gate-tag">✓ EVENT OVER</div><h2 id="gate-title">Thank you for being part of our fair!</h2><p id="gate-note">The ${esc(cfg.branchId.toUpperCase())} Science, STEAM, Computing and Math Fair has successfully concluded. Thank you for celebrating our young innovators with us.</p><p class="microcopy">Ratings and assessments are now closed.</p></div><p class="theme-line">✦ EXPLORE · DISCOVER · INNOVATE ✦</p></div>`;
+    return;
+   }
+   gate.innerHTML=`${header(false)}<div class="event-gate-content"><div class="eyebrow">SCIENCE · STEAM · COMPUTING · MATH</div><h1>Fair <span class="gradient-text">2026–27</span></h1><img class="event-gate-robot" src="./assets/robot_welcome.webp" alt="Friendly fair robot" width="660" height="718"><div class="entry-card event-gate-card"><div class="event-gate-tag">${verified?'◷  NOT LIVE YET':'◷  CHECKING EVENT STATUS'}</div><h2 id="gate-title"></h2><p id="gate-date"></p><div id="gate-clock" class="event-clock" role="timer" aria-live="off">${['DAYS','HOURS','MINUTES','SECONDS'].map((label,i)=>`<div><strong id="gate-digit-${i}">00</strong><small>${label}</small></div>`).join('')}</div><p id="gate-note" class="microcopy"></p></div>${verified&&!status.ended?'<div class="staff-entry-panel" style="margin-top:14px"><span class="staff-divider">AUTHORIZED STAFF ACCESS</span><button id="gate-supervisor" class="supervisor-entry" type="button">♢ &nbsp; Log in as Supervisor →</button><p class="microcopy">Teachers may check projects and test assessments before the fair opens.</p></div>':''}<p class="theme-line">✦ EXPLORE · DISCOVER · INNOVATE ✦</p></div>`;
+   if(verified&&!status.ended)gate.querySelector('#gate-supervisor').onclick=()=>{
+    if(loading||state.busy)return;
+    revealFair();renderSupervisorLogin(true);window.scrollTo(0,0);
+   };
+   const tick=()=>{
+    const title=gate.querySelector('#gate-title'),note=gate.querySelector('#gate-note'),clock=gate.querySelector('#gate-clock'),date=gate.querySelector('#gate-date');
+    const start=status.startAt;date.textContent=start===null?FAIR_EVENT.dateLabel()+' · Myanmar time':FAIR_EVENT.format(start)+' · Myanmar time';
+    const pending=start!==null&&start>Date.now();
+    clock.hidden=!pending||!verified;
+    title.textContent=!verified?'Connecting to the fair…':pending?'The event will begin in':start===null?'The fair will begin soon':'We’re almost ready!';
+    note.textContent=!verified?'Please stay on this page. We’re checking the latest opening status.':pending?'This page will open automatically when the fair goes live.':start===null?'Start time to be announced. Please check back soon.':'Waiting for the event team to open the fair. This page will update automatically.';
+    if(pending)FAIR_EVENT.remaining(start).forEach((n,i)=>gate.querySelector('#gate-digit-'+i).textContent=String(n).padStart(2,'0'));
+   };
+   if(!verified){const retry=document.createElement('button');retry.className='primary-btn full';retry.textContent='Refresh status';retry.onclick=()=>location.reload();gate.querySelector('#gate-note').after(retry)}
+   clearInterval(gateTimer);tick();gateTimer=setInterval(tick,1000);
+  }
+  async function init(){
+   if(!cfg.eventControl?.enabled)return loadVisitor();
+   paintGate(lastStatus,false);
+   try{
+    if(firebaseMode){const mod=await import('./firebase-backend.js?v=20261210-over');adapter=mod.createFirebaseAdapter(cfg)}
+    const source=firebaseMode?adapter:window.FAIR_DEMO;
+    await source.watchEventStatus(raw=>paintGate(FAIR_EVENT.normalize(raw),true),err=>{console.warn(err);paintGate(lastStatus,false);});
+   }catch(err){console.error(err);paintGate(lastStatus,false)}
   }
   if(new URLSearchParams(location.search).get('admin')==='1'||location.hash==='#admin'){
      document.body.classList.add('admin-active');

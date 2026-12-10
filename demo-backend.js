@@ -19,6 +19,9 @@
  const getSurvey=()=>read(k.survey,null)??structuredClone(window.FAIR_DEFAULT_SURVEY||[]);
  const api={
   getProjects, getSurveyQuestions:getSurvey,
+  getEventStatus:()=>read(base+':eventStatus',null),
+  saveEventStatus(status){write(base+':eventStatus',status);return status},
+  watchEventStatus(callback){const key=base+':eventStatus';callback(read(key,null));const handler=e=>{if(e.key===key||e.key===null)callback(read(key,null))};window.addEventListener('storage',handler);return ()=>window.removeEventListener('storage',handler)},
   saveProject(project){const list=getProjects();const ix=list.findIndex(p=>p.id===project.id);if(ix>=0)list[ix]=project;else list.push(project);list.sort((a,b)=>a.number-b.number);write(k.projects,list);return project},
   setProjectPublished(id,published){const list=getProjects();const p=list.find(x=>x.id===id);if(!p)throw new Error('Project not found');p.published=!!published;write(k.projects,list);return true},
   updateProjectThumbnail(id,thumbnail){const list=getProjects();const p=list.find(x=>x.id===id);if(!p)throw new Error('Project not found');p.thumbnail=thumbnail;write(k.projects,list);return true},

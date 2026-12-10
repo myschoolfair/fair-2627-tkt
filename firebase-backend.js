@@ -5,7 +5,7 @@
  */
 import {initializeApp,getApps,getApp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {getAuth,signInAnonymously,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import {getFirestore,collection,doc,getDoc,getDocs,query,where,setDoc,updateDoc,deleteDoc,onSnapshot,serverTimestamp,writeBatch} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import {getFirestore,collection,doc,getDoc,getDocFromServer,getDocs,query,where,setDoc,updateDoc,deleteDoc,onSnapshot,serverTimestamp,writeBatch} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 function context(config){
  const f=config.firebase?.config;
@@ -50,6 +50,13 @@ export function createFirebaseAdapter(config){
   user=current;return current;
  }
  return {
+  async watchEventStatus(callback,error){
+   await visitorUser();
+   return onSnapshot(ref('settings','eventStatus'),{includeMetadataChanges:true},snap=>{
+    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){error(new Error('Waiting for confirmed event status.'));return}
+    callback(snap.exists()?snap.data():null);
+   },error);
+  },
   async ensureVisitor(name){
    const u=await visitorUser();const refUser=ref('visitors',u.uid);
    const existing=await getDoc(refUser);if(existing.exists())return existing.data();
@@ -107,6 +114,12 @@ export function createFirebaseAdmin(config){
   async login(email,password){await signInWithEmailAndPassword(auth,email,password);try{return await verify()}catch(e){await signOut(auth);throw e}},
   verify,
   async logout(){adminUser=null;await signOut(auth)},
+  async getEventStatus(){await verify();const s=await getDocFromServer(ref('settings','eventStatus'));return s.exists()?s.data():null},
+  async saveEventStatus(status){await verify();
+   if(typeof status.live!=='boolean'||typeof status.ended!=='boolean'||(status.live&&status.ended)||!(status.startAt===null||Number.isSafeInteger(status.startAt)))throw new Error('Invalid event status.');
+   await setDoc(ref('settings','eventStatus'),{live:status.live,ended:status.ended,startAt:status.startAt,updatedAt:serverTimestamp()});
+   return status;
+  },
   async getProjects(){await verify();return mapDocs(await getDocs(coll('projects'))).sort((a,b)=>a.number-b.number)},
   async saveProject(p){await verify();await setDoc(ref('projects',p.id),{...p,updatedAt:serverTimestamp()});return p},
   async setProjectPublished(id,published){await verify();await updateDoc(ref('projects',id),{published:!!published,updatedAt:serverTimestamp()});return true},

@@ -5,7 +5,7 @@
 const C=window.FAIR_CONFIG, LIVE=!!C.firebase?.enabled;
 const root=document.getElementById('view');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const tabs=['overview','projects','survey','supervisor','data'];
+const tabs=['overview',...(C.eventControl?.enabled?['event']:[]),'projects','survey','supervisor','data'];
 const questionTypes={rating:'5-star rating',select:'Single choice',multi:'Multiple choice',short:'Short answer',paragraph:'Paragraph'};
 let db=null,projects=[],survey=[],ratings=[],feedback=[],supervisorRatings=[],supervisorCriteria=[],supervisorAccessSet=false,tab='overview',editing=null,upload=null,unwatch=null,authenticated=false;
 let submissionKind='ratings',submissionSearch='',submissionPage=0,submissionSelected=new Set(),submissionBusy=false,submissionNotice='';
@@ -59,7 +59,7 @@ body.admin-active .app-shell{max-width:1120px}body.admin-active .view{padding:22
 `;document.head.appendChild(style)}
 function goVisitor(){location.href=location.href.replace(/[?#].*$/,'')}
 function mount(){document.body.classList.add('admin-active');css();let m=document.getElementById('admin-toast');if(!m){m=document.createElement('div');m.id='admin-toast';m.className='admin-toast';document.body.appendChild(m)}}
-function layout(inner){root.className='view admin-view';root.innerHTML=`<div class="admin-top"><div><span class="admin-sub">FAIR MANAGEMENT STUDIO · 2026–27</span><h1>Control <span class="gradient-text">Center</span></h1><p>Projects, survey builder and rating analytics · ${LIVE?'<span class="admin-live">LIVE FIREBASE</span>':'<span class="admin-preview">LOCAL DEMONSTRATION — NOT ONLINE</span>'}</p></div><div class="admin-actions"><button class="admin-btn" id="admin-visitor">↗ Visitor app</button>${LIVE?'<button class="admin-btn" id="admin-signout">Sign out</button>':''}</div></div><nav class="admin-tabs">${tabs.map(t=>`<button data-tab="${t}" class="admin-tab ${tab===t?'on':''}">${({overview:'Overview',projects:'Projects',survey:'Survey Builder',supervisor:'Supervisors',data:'Live Data & Export'})[t]}</button>`).join('')}</nav><div id="admin-content">${inner}</div>`;
+function layout(inner){root.className='view admin-view';root.innerHTML=`<div class="admin-top"><div><span class="admin-sub">FAIR MANAGEMENT STUDIO · 2026–27</span><h1>Control <span class="gradient-text">Center</span></h1><p>Projects, survey builder and rating analytics · ${LIVE?'<span class="admin-live">LIVE FIREBASE</span>':'<span class="admin-preview">LOCAL DEMONSTRATION — NOT ONLINE</span>'}</p></div><div class="admin-actions"><button class="admin-btn" id="admin-visitor">↗ Visitor app</button>${LIVE?'<button class="admin-btn" id="admin-signout">Sign out</button>':''}</div></div><nav class="admin-tabs">${tabs.map(t=>`<button data-tab="${t}" class="admin-tab ${tab===t?'on':''}">${({overview:'Overview',event:'Go Live',projects:'Projects',survey:'Survey Builder',supervisor:'Supervisors',data:'Live Data & Export'})[t]}</button>`).join('')}</nav><div id="admin-content">${inner}</div>`;
  document.getElementById('admin-visitor').disabled=submissionBusy;document.getElementById('admin-visitor').onclick=()=>{if(!submissionBusy)goVisitor()};
  document.querySelectorAll('[data-tab]').forEach(b=>{b.disabled=submissionBusy;b.onclick=()=>{if(submissionBusy)return;tab=b.dataset.tab;render()}});
  if(LIVE)document.getElementById('admin-signout').disabled=submissionBusy;
@@ -497,11 +497,40 @@ function renderData(){const focus=document.activeElement?.id==='submission-searc
  document.getElementById('export-summary').onclick=()=>csvDownload(`fair_${C.branchId}_project_summary.csv`,score);
  attachSubmissionManager();if(focus&&!submissionBusy){const el=document.getElementById('submission-search');el?.focus({preventScroll:true});if(cursor!==null)el?.setSelectionRange(cursor,cursor)}
 }
-function render(){if(!authenticated){renderLogin();return}if(tab==='projects')renderProjects();else if(tab==='survey')renderSurvey();else if(tab==='supervisor')renderSupervisorAdmin();else if(tab==='data')renderData();else renderOverview()}
+let eventRequest=0,eventSaving=false;
+async function renderEventControl(){
+ const token=++eventRequest;
+ layout('<section class="admin-panel"><h2>Event status · '+esc(C.branchId.toUpperCase())+'</h2><p id="event-admin-loading">Checking current status…</p></section>');
+ try{
+  const raw=await db.getEventStatus();if(token!==eventRequest||tab!=='event')return;
+  const status=FAIR_EVENT.normalize(raw);
+  document.getElementById('admin-content').innerHTML=`<section class="admin-panel"><div class="admin-row" style="justify-content:space-between"><h2>Event status · ${esc(C.branchId.toUpperCase())}</h2><strong class="${status.live?'admin-live':'admin-preview'}">${status.ended?'✓ EVENT OVER':status.live?'● LIVE':'○ NOT LIVE'}</strong></div><p class="admin-muted">Public visitors see a waiting screen until you manually open the fair. Authorized supervisors may sign in and test assessments before opening. The countdown alone never opens the event. End Event closes visitor and supervisor submissions; admin access and existing records remain.</p><label class="admin-label" for="event-start">Scheduled start (Myanmar time, UTC+06:30)</label><input id="event-start" type="datetime-local" class="admin-input" value="${FAIR_EVENT.inputValue(status.startAt)}"><p class="admin-hint">${status.startAt===null?'Start time not confirmed. Set a date and time to enable the countdown.':esc(FAIR_EVENT.format(status.startAt))+' Myanmar time'}</p><div class="admin-row" style="margin-top:16px"><button id="event-save" class="admin-btn" type="button" ${status.ended?'disabled':''}>Save countdown</button><button id="event-toggle" class="admin-btn ${status.live?'danger':'main'}" type="button">${status.ended?'Reopen fair':status.live?'Pause fair':'Go Live'}</button>${status.ended?'':'<button id="event-end" class="admin-btn danger" type="button">✓ End Event</button>'}<button id="event-refresh" class="admin-btn" type="button">↻ Refresh status</button></div><p class="admin-hint" id="event-result" role="status"></p><p class="admin-note">Go Live opens only this branch. Pause fair returns the public to the countdown while supervisor testing remains available. End Event shows a thank-you screen and stops all new submissions. You can reopen if necessary. Save the schedule first; it is independent of the live switch.</p></section>`;
+  const save=async(action)=>{
+   if(eventSaving||!authenticated)return;
+   let next;
+   try{
+    const value=document.getElementById('event-start').value;
+    next={live:action==='end'?false:action==='toggle'?!status.live:status.live,ended:action==='end'?true:action==='toggle'?false:status.ended,startAt:action==='schedule'?(value?FAIR_EVENT.parseInput(value):null):status.startAt};
+    if(action==='end'&&!confirm('End the '+C.branchId.toUpperCase()+' fair? All new visitor and supervisor submissions will stop. Existing records will be retained.'))return;
+    if(action==='toggle'&&!confirm((status.ended?'Reopen':next.live?'Open':'Pause')+' the '+C.branchId.toUpperCase()+' fair for public visitors now?'))return;
+   }catch(err){message(err.message,true);return}
+   eventSaving=true;
+   const buttons=[...document.querySelectorAll('#event-save,#event-toggle,#event-end,#event-refresh')];buttons.forEach(b=>b.disabled=true);
+   try{await db.saveEventStatus(next);message(action==='end'?'Event over. All submissions closed.':action==='toggle'?(next.live?'Fair is now live.':'Fair is paused.'):'Countdown saved.');if(tab==='event')await renderEventControl()}
+   catch(err){message('Could not save event status: '+err.message,true);const result=document.getElementById('event-result');if(result)result.textContent=err.message;buttons.forEach(b=>b.disabled=false)}
+   finally{eventSaving=false}
+  };
+  document.getElementById('event-save').onclick=()=>save('schedule');
+  document.getElementById('event-toggle').onclick=()=>save('toggle');
+  const end=document.getElementById('event-end');if(end)end.onclick=()=>save('end');
+  document.getElementById('event-refresh').onclick=renderEventControl;
+ }catch(err){if(token===eventRequest&&tab==='event'){const node=document.getElementById('event-admin-loading');if(node)node.textContent='Could not read event status: '+err.message;message('Could not load event opening status.',true)}}
+}
+function render(){if(!authenticated){renderLogin();return}if(tab==='event')renderEventControl();else if(tab==='projects')renderProjects();else if(tab==='survey')renderSurvey();else if(tab==='supervisor')renderSupervisorAdmin();else if(tab==='data')renderData();else renderOverview()}
 function renderLogin(){root.innerHTML=`<div class="admin-login admin-panel"><span class="admin-sub">AUTHORIZED ACCESS</span><h1>Fair <span class="gradient-text">Administration</span></h1><p class="admin-muted">Sign in with your Firebase admin email and password. The database also checks a secure administrator role before allowing changes.</p><form id="login-form"><label class="admin-label">Admin email</label><input class="admin-input" id="admin-email" type="email" required autocomplete="username"><label class="admin-label">Password</label><input class="admin-input" id="admin-password" type="password" required autocomplete="current-password"><button class="admin-btn main" style="margin-top:20px" type="submit">Sign in</button><p role="status" id="login-error" class="admin-hint"></p></form><button class="admin-btn" id="back-visitor" style="margin-top:12px">← Visitor app</button></div>`;
  document.getElementById('back-visitor').onclick=()=>goVisitor();
  document.getElementById('login-form').onsubmit=async e=>{e.preventDefault();const msg=document.getElementById('login-error');msg.textContent='Signing in…';try{await db.login(document.getElementById('admin-email').value,document.getElementById('admin-password').value);authenticated=true;await startDashboard()}catch(err){msg.textContent=err.message||'Sign-in failed.'}};
 }
 async function startDashboard(){await refresh();if(LIVE){unwatch=await db.watchAnalytics(next=>{ratings=next;if(tab==='overview'||tab==='data')render()},next=>{feedback=next;if(tab==='overview'||tab==='data')render()},err=>message('Live data error: '+err.message,true),next=>{supervisorRatings=next;if(tab==='overview'||tab==='data')render()})}render()}
-window.startFairAdmin=async function(){mount();if(!LIVE){db=window.FAIR_DEMO;authenticated=true;await startDashboard()}else {root.innerHTML='<div class="admin-panel">Connecting securely to Firebase…</div>';try{const mod=await import('./firebase-backend.js');db=mod.createFirebaseAdmin(C);await db.verify();authenticated=true;await startDashboard()}catch(e){renderLogin()}}};
+window.startFairAdmin=async function(){mount();if(!LIVE){db=window.FAIR_DEMO;authenticated=true;await startDashboard()}else {root.innerHTML='<div class="admin-panel">Connecting securely to Firebase…</div>';try{const mod=await import('./firebase-backend.js?v=20261210-over');db=mod.createFirebaseAdmin(C);await db.verify();authenticated=true;await startDashboard()}catch(e){renderLogin()}}};
 })();
